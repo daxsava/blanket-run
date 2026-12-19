@@ -71,7 +71,17 @@ export function requireIdentity(event: Event): Identity {
   return who;
 }
 
-const KEY_RE = /^[A-Za-z0-9-]{8,80}$/;
+/** Coordinators are the Cognito group `coordinators`; locally an `x-role: coordinator` header. */
+export function requireCoordinator(event: Event): Identity {
+  const who = requireIdentity(event);
+  const groups = event.requestContext.authorizer?.jwt?.claims?.['cognito:groups'];
+  const inGroup = typeof groups === 'string' && groups.replace(/[[\]]/g, '').split(/[ ,]+/).includes('coordinators');
+  const localCoordinator = process.env.AUTH_MODE === 'local' && header(event, 'x-role') === 'coordinator';
+  if (!inGroup && !localCoordinator) throw new HttpError(403, 'COORDINATORS_ONLY');
+  return who;
+}
+
+const KEY_RE =/^[A-Za-z0-9-]{8,80}$/;
 export function requireIdempotencyKey(event: Event): string {
   const key = header(event, 'idempotency-key');
   if (!key || !KEY_RE.test(key)) throw new HttpError(400, 'IDEMPOTENCY_KEY_REQUIRED', 'Send an Idempotency-Key header (UUID) on every write');

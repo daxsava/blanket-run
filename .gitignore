@@ -9,3 +9,4 @@ coverage/
 amplify_outputs.json
 .amplify/
 cdk.out/
+.local/

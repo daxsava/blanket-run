@@ -1,4 +1,5 @@
-import { createDb, donate, dropTable, ensureTable, putPoint, putShelter, runAudit, setNeed } from '@blanketrun/core';
+import { mkdirSync, writeFileSync } from 'node:fs';
+import { createDb, donate, dropTable, ensureTable, putPoint, putShelter, rotateShelterToken, runAudit, setNeed } from '@blanketrun/core';
 import { NEEDS, POINTS, SHELTERS, STOCK } from './seed-data.ts';
 
 const db = createDb();
@@ -32,3 +33,15 @@ for (const [shelterId, itemType, size, requested, hoursOpen] of NEEDS) {
 const audit = await runAudit(db);
 console.log(`Seeded ${POINTS.length} points, ${SHELTERS.length} shelters, ${bundles} bundles, ${NEEDS.length} needs.`);
 console.log(`Audit: ${audit.ok ? 'OK' : 'MISMATCH'} (${audit.totalEvents} ledger events)`);
+
+// Magic links: printed once and saved to .local/ (gitignored). Only token hashes are in the database.
+const webUrl = (process.env.WEB_URL ?? 'http://localhost:5173').replace(/\/$/, '');
+const lines = ['# Shelter magic links (secret — do not commit or share publicly)', ''];
+for (const s of SHELTERS) {
+  const token = await rotateShelterToken(db, s.shelterId);
+  lines.push(`- **${s.name}**: ${webUrl}/shelter#t=${token}`);
+}
+mkdirSync('.local', { recursive: true });
+writeFileSync('.local/shelter-links.md', lines.join('\n') + '\n');
+console.log(`Shelter magic links written to .local/shelter-links.md`);
+

@@ -3,6 +3,7 @@ import {
   deliver,
   DomainError,
   getClaim,
+  getPortalView,
   getPointDetail,
   getShelterDetail,
   listPoints,
@@ -10,11 +11,15 @@ import {
   listVolunteerClaims,
   pickUp,
   releaseClaim,
+  resolveShelterToken,
+  rotateShelterToken,
   runAudit,
+  updateShelterNeeds,
   type Db,
+  type NeedChange,
   type TransitionResult,
 } from '@blanketrun/core';
-import { HttpError, json, optInt, parseBody, requireIdempotencyKey, requireIdentity, str, type Event, type Result } from './http.ts';
+import { header, HttpError, json, optInt, parseBody, requireCoordinator, requireIdempotencyKey, requireIdentity, str, type Event, type Result } from './http.ts';
 
 type Handler = (event: Event, params: Record<string, string>, db: Db) => Promise<Result>;
 interface Route {
@@ -119,6 +124,41 @@ route('POST', '/api/claims/:claimId/deliver', async (e, p, db) => {
   return transition(
     await deliver(db, { claimId: p.claimId!, volunteerId: who.volunteerId, shelterId: str(body, 'shelterId'), idempotencyKey: requireIdempotencyKey(e) }),
   );
+});
+
+// ---------- shelter magic-link portal (no account; token in a header, never in the URL path) ----------
+
+async function shelterFromToken(e: Event, db: Db): Promise<string> {
+  const token = header(e, 'x-shelter-token');
+  const shelterId = token ? await resolveShelterToken(db, token) : undefined;
+  if (!shelterId) throw new HttpError(401, 'INVALID_LINK');
+  return shelterId;
+}
+
+route('GET', '/api/portal', async (e, _p, db) => {
+  const view = await getPortalView(db, await shelterFromToken(e, db));
+  if (!view) throw new HttpError(404, 'NOT_FOUND');
+  return json(200, view);
+});
+
+route('POST', '/api/portal/needs', async (e, _p, db) => {
+  const shelterId = await shelterFromToken(e, db);
+  const body = parseBody(e);
+  const needs = Array.isArray(body.needs) ? (body.needs as NeedChange[]) : [];
+  const people = body.people === undefined ? undefined : (body.people as number);
+  const result = await updateShelterNeeds(db, shelterId, { people, needs });
+  if (result.ok) return json(200, { ok: true, ...(await getPortalView(db, shelterId)) });
+  if (result.reason === 'INVALID') throw new HttpError(400, 'INVALID_NEEDS');
+  // Someone else saved first: send the latest numbers so the page can show them.
+  return json(409, { ok: false, reason: 'CONFLICT', ...(await getPortalView(db, shelterId)) });
+});
+
+// ---------- coordinator ----------
+
+route('POST', '/api/admin/shelters/:shelterId/link', async (e, p, db) => {
+  requireCoordinator(e);
+  const token = await rotateShelterToken(db, p.shelterId!);
+  return json(200, { shelterId: p.shelterId, token, path: `/shelter#t=${token}` });
 });
 
 // ---------- dispatch ----------

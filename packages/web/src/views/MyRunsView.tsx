@@ -148,7 +148,7 @@ function SyncQueue({ entries }: { entries: OutboxEntry[] }) {
             <li key={e.id} className="row row-sync">
               <span className="row-main small">
                 {e.label}
-                {e.lastError && e.status !== 'confirmed' && <span className="sync-error">{e.lastError}</span>}
+                {e.lastError && e.status !== 'confirmed' && <span className="sync-error">{t(e.lastError)}</span>}
               </span>
               <StatusChip entry={e} />
             </li>

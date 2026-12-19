@@ -5,8 +5,9 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phases 0–2 done (data model, claim engine, concurrency tests, seed, API, volunteer app).
-> Shelter magic links, expiry, reroute, priority, audit page and deployment follow.
+> Status: Phases 0–3 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
+> shelter magic links, Hindi).
+> Expiry, reroute, priority, audit page and deployment follow.
 
 ## Run it locally
 
@@ -34,6 +35,21 @@ persistent **outbox** (`packages/web/src/lib/outbox.ts`) with a UUID that is sen
 - **Failed** — a definite no (e.g. someone else claimed it). A failed claim shows the nearest alternative bundles with one-tap claim.
 
 Tick **Simulate bad network** in the app footer to drop ~35% of requests *and* ~35% of replies.
+
+## Shelters update needs without an account
+
+`npm run seed` writes one secret link per shelter to `.local/shelter-links.md` (gitignored).
+Coordinators can rotate a link with `POST /api/admin/shelters/:id/link`.
+
+- The link is `/shelter#t=<256-bit token>`. The token sits in the URL **fragment**, which browsers
+  never send to a server or write to access logs; the page sends it to the API in a header.
+- Only the token's SHA-256 is stored. Rotating a link deletes the old token in the same transaction,
+  so old links stop working at once.
+- Staff answer one question per item — *"How many more do you need tonight?"* — with big +/− buttons.
+- Each need is version-locked: if two staff save at the same time, one wins and the other sees
+  the latest numbers and a request to check and save again. No silent overwrite.
+- The page opens in **Hindi** by default (toggle to English); the volunteer app follows the phone's
+  language and has the same toggle.
 
 ## How concurrency is guaranteed (short version)
 

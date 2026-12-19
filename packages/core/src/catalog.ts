@@ -81,7 +81,7 @@ export async function listShelters(db: Db): Promise<Shelter[]> {
     KeyConditionExpression: 'GSI1PK = :pk',
     ExpressionAttributeValues: { ':pk': gsi.shelters },
   });
-  return items.map((i) => strip<Shelter>(i));
+  return items.map((i) => toShelter(i));
 }
 
 export interface Need {
@@ -103,7 +103,7 @@ export async function getShelterDetail(db: Db, shelterId: string): Promise<{ she
   const meta = items.find((i) => i.SK === 'META');
   if (!meta) return undefined;
   return {
-    shelter: strip<Shelter>(meta),
+    shelter: toShelter(meta),
     needs: items
       .filter((i) => String(i.SK).startsWith('NEED#'))
       .map((i) => {
@@ -174,4 +174,11 @@ export async function findAlternatives(
     })
     .sort((a, b) => a.distanceKm - b.distanceKm || b.qty - a.qty)
     .slice(0, args.limit ?? 3);
+}
+
+/** Shelter items also hold the magic-link token hash; it never leaves the server. */
+function toShelter(item: Record<string, unknown>): Shelter {
+  const { tokenHash, tokenRotatedAt, ...rest } = strip<Shelter & { tokenHash?: string; tokenRotatedAt?: string }>(item);
+  void tokenHash, tokenRotatedAt;
+  return rest;
 }

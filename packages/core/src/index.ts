@@ -6,4 +6,5 @@ export * from './geo.ts';
 export * from './catalog.ts';
 export * from './operations.ts';
 export * from './audit.ts';
+export * from './shelterPortal.ts';
 export { DomainError, runTransaction, queryAll } from './tx.ts';
