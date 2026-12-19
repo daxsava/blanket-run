@@ -95,6 +95,17 @@ registerTranslations('hi', {
   '{item} from {place} was not picked up in time and went back to stock for other volunteers.':
     '{place} से {item} समय पर नहीं उठाया गया, इसलिए दूसरे स्वयंसेवकों के लिए वापस स्टॉक में चला गया।',
 
+  'Reroute suggested': 'रास्ता बदलने का सुझाव',
+  '{from} now needs {n} fewer.': '{from} को अब {n} कम चाहिए।',
+  '{to} still needs {need}': '{to} को अभी भी {need} चाहिए',
+  '{km} km away': '{km} किमी दूर',
+  'Go to {to}': '{to} जाएँ',
+  'Reroute to {to}': '{to} की ओर मोड़ा',
+  'Keep going': 'जहाँ जा रहे थे, वहीं जाएँ',
+  OK: 'ठीक है',
+  '{from} now needs {n} fewer, and no other shelter needs this right now. Deliver anyway — extras will be used.':
+    '{from} को अब {n} कम चाहिए, और अभी किसी और बसेरे को इसकी ज़रूरत नहीं है। फिर भी पहुँचा दें — ज़्यादा सामान काम आएगा।',
+
   // shelter portal
   'Shelter needs': 'बसेरे की ज़रूरतें',
   'People staying tonight': 'आज रात रुकने वाले लोग',

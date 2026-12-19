@@ -8,4 +8,5 @@ export * from './operations.ts';
 export * from './audit.ts';
 export * from './shelterPortal.ts';
 export * from './expiry.ts';
+export * from './reroute.ts';
 export { DomainError, runTransaction, queryAll } from './tx.ts';

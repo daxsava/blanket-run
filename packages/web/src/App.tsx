@@ -45,13 +45,26 @@ function Home({ session, onSignOut }: { session: Session; onSignOut: () => void 
   useLang(); // re-render on language change
   const [tab, setTab] = useState<Tab>('pickup');
   const overview = usePoll<Overview>('/api/overview', 8000);
-  const mine = usePoll<{ claims: Claim[] }>('/api/me/claims', 8000);
+  // Poll faster while something is on the road, so a reroute suggestion shows up within seconds.
+  const [onRoad, setOnRoad] = useState(false);
+  const mine = usePoll<{ claims: Claim[] }>('/api/me/claims', onRoad ? 3000 : 8000);
   const outbox = useOutbox();
   const flaky = useFlaky();
   const online = useOnline();
   const lang = useLang();
 
   const claims = mine.data?.claims ?? [];
+  useEffect(() => setOnRoad(claims.some((c) => c.status === 'PICKED_UP')), [claims]);
+
+  // A new reroute suggestion pulls the volunteer to "My runs".
+  const latestReroute = claims.map((c) => c.reroute?.createdAt ?? '').sort().pop() ?? '';
+  const [seenReroute, setSeenReroute] = useState(latestReroute);
+  useEffect(() => {
+    if (latestReroute && latestReroute !== seenReroute) {
+      setTab('runs');
+      setSeenReroute(latestReroute);
+    }
+  }, [latestReroute, seenReroute]);
   const activeCount = claims.filter((c) => c.status === 'CLAIMED' || c.status === 'PICKED_UP').length;
   const pendingCount = outbox.filter((e) => e.status === 'pending' || e.status === 'sending').length;
 

@@ -19,6 +19,7 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | A10| Find active claims past their expiry                    | sweeper Lambda       | `GSI2` `GSI2PK = CLAIMS#ACTIVE`, `GSI2SK <= now` (sparse)        |
 | A11| Replay the ledger for one point                         | audit page           | `Query PK = LEDGER#<pointId>`                                    |
 | A12| Recent ledger events across the city (activity feed)    | coordinator          | `GSI2` `GSI2PK = LEDGER`, newest first                           |
+| A15| Loads on the road to a shelter (for rerouting)       | stream Lambda        | `GSI2` `GSI2PK = ENROUTE#<shelterId>`, sorted by pickup time (sparse) |
 | A14| Release claims whose 45-min lease ran out           | TTL → Stream Lambda  | `LEASE#<claimId>` item with `ttl`; REMOVE event → release        |
 | A13| De-duplicate a retried write                            | every write          | `IDEMP#<key>` item, `attribute_not_exists(PK)` in the same tx    |
 
@@ -32,7 +33,7 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | Shelter         | `SHELTER#<shelterId>` | `META`                               | `SHELTERS` / `<name>`                            |                                  |
 | Need            | `SHELTER#<shelterId>` | `NEED#<itemType>#<size>`             |                                                  |                                  |
 | Magic-link token| `TOKEN#<sha256>`      | `META`                               |                                                  |                                  |
-| Claim           | `CLAIM#<claimId>`     | `META`                               | `VOL#<volunteerId>` / `<createdAt>`              | `CLAIMS#ACTIVE` / `<expiresAt>` *only while CLAIMED* |
+| Claim           | `CLAIM#<claimId>`     | `META`                               | `VOL#<volunteerId>` / `<createdAt>`              | `CLAIMS#ACTIVE` / `<expiresAt>` *while CLAIMED*; `ENROUTE#<shelterId>` / `<pickedUpAt>` *while PICKED_UP* |
 | Ledger event    | `LEDGER#<pointId>`    | `<itemType>#<size>#<ulid>`           |                                                  | `LEDGER` / `<at>#<eventId>`      |
 | Idempotency rec | `IDEMP#<key>`         | `IDEMP`                              |                                                  |                                  |
 | Claim lease     | `LEASE#<claimId>`     | `LEASE`                              | `ttl` = claim expiry (epoch s); deleted on pickup/cancel |                  |
@@ -88,3 +89,18 @@ cancelled. A bundle can't be both released and picked up.
 All three call the same `releaseClaim(EXPIRED)`, conditioned on `status = CLAIMED AND expiresAt <= now`.
 Duplicate triggers, late triggers and pickup-vs-expiry races are therefore no-ops; each expiry writes exactly
 one `EXPIRED` ledger event (tested with sweeper + stream + 10 volunteers hitting the same claim at once).
+
+### Rerouting mid-route
+A claim in transit sits in sparse GSI2 under `ENROUTE#<shelterId>`. Every `NEED#` change (the shelter edits its
+page, or a delivery fills it) reaches the stream Lambda, which runs only if the *outstanding* number changed:
+1. Load the loads heading there for that item, oldest pickup first. Earlier pickups keep their slot; later ones absorb the surplus.
+2. For each surplus load, score every other shelter: 60% how much of the surplus it absorbs (its need minus loads already
+   heading there, minus what this run already promised it) + 40% closeness. Write the best as `reroute` on the claim,
+   or a "deliver anyway" note when no shelter needs the item.
+3. The volunteer accepts (a transaction moves the claim to `ENROUTE#<new>`, conditioned on the suggestion still being live)
+   or ignores it (remembered, so it isn't shown again). Accepting re-evaluates the new destination, so two loads that were
+   suggested to the same shelter by separate need changes self-correct.
+
+Rerouting never touches stock or the ledger: the units are already counted `inTransit`; only the destination changes.
+Suggestion writes are conditioned on `status = PICKED_UP AND shelterId = <that shelter>`, so they can't land on a
+delivered or already-moved load, and delivery is never blocked by a pending suggestion.

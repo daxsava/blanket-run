@@ -252,7 +252,7 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
 
 export type TransitionResult =
   | { ok: true; claim: Claim; replayed: boolean }
-  | { ok: false; reason: 'NOT_FOUND' | 'NOT_YOUR_CLAIM' | 'INVALID_STATE' | 'CLAIM_EXPIRED' | 'NOT_EXPIRED' };
+  | { ok: false; reason: 'NOT_FOUND' | 'NOT_YOUR_CLAIM' | 'INVALID_STATE' | 'CLAIM_EXPIRED' | 'NOT_EXPIRED' | 'NO_SUCH_SUGGESTION' };
 
 function fail(reason: Extract<TransitionResult, { ok: false }>['reason']): Plan<TransitionResult> {
   return { kind: 'done', result: { ok: false, reason } };
@@ -392,7 +392,11 @@ export async function pickUp(db: Db, input: PickUpInput): Promise<TransitionResu
           Update: {
             TableName: db.table,
             Key: keys.claim(claim.claimId),
-            UpdateExpression: `SET #status = :picked, updatedAt = :at${input.shelterId ? ', shelterId = :shelter' : ''} REMOVE GSI2PK, GSI2SK`,
+            // In transit to a shelter: index it under ENROUTE#<shelter> (ordered by pickup time) so a need change
+            // at that shelter can find exactly the loads heading there.
+            UpdateExpression: input.shelterId
+              ? 'SET #status = :picked, updatedAt = :at, shelterId = :shelter, pickedUpAt = :at, GSI2PK = :enroute, GSI2SK = :at'
+              : 'SET #status = :picked, updatedAt = :at, pickedUpAt = :at REMOVE GSI2PK, GSI2SK',
             ConditionExpression: '#status = :claimed AND volunteerId = :vol AND expiresAt > :at',
             ExpressionAttributeNames: { '#status': 'status' },
             ExpressionAttributeValues: {
@@ -400,7 +404,7 @@ export async function pickUp(db: Db, input: PickUpInput): Promise<TransitionResu
               ':claimed': 'CLAIMED',
               ':vol': input.volunteerId,
               ':at': at,
-              ...(input.shelterId ? { ':shelter': input.shelterId } : {}),
+              ...(input.shelterId ? { ':shelter': input.shelterId, ':enroute': gsi.enroute(input.shelterId) } : {}),
             },
           },
         },
@@ -469,7 +473,7 @@ export async function deliver(db: Db, input: DeliverInput): Promise<TransitionRe
           Update: {
             TableName: db.table,
             Key: keys.claim(claim.claimId),
-            UpdateExpression: 'SET #status = :delivered, shelterId = :shelter, updatedAt = :at',
+            UpdateExpression: 'SET #status = :delivered, shelterId = :shelter, updatedAt = :at REMOVE GSI2PK, GSI2SK, reroute',
             ConditionExpression: '#status = :picked AND volunteerId = :vol',
             ExpressionAttributeNames: { '#status': 'status' },
             ExpressionAttributeValues: { ':delivered': 'DELIVERED', ':picked': 'PICKED_UP', ':vol': input.volunteerId, ':shelter': input.shelterId, ':at': at },

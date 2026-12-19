@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import { StatusChip } from '../components/StatusChip';
 import { useNow } from '../lib/api';
 import { t } from '../lib/i18n';
@@ -61,6 +61,10 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
     .map((s) => ({ s, need: s.needs.find((n) => n.itemType === c.itemType && n.size === c.size)?.outstanding ?? 0 }))
     .sort((a, b) => b.need - a.need);
   const [shelterId, setShelterId] = useState(c.shelterId ?? options[0]?.s.shelterId ?? '');
+  // Follow the server when the destination changes (e.g. after accepting a reroute).
+  useEffect(() => {
+    if (c.shelterId) setShelterId(c.shelterId);
+  }, [c.shelterId]);
   const label = `${c.qty} × ${itemLabel(c.itemType, c.size)}`;
   const expired = c.status === 'CLAIMED' && Date.parse(c.expiresAt) <= now;
   const low = c.status === 'CLAIMED' && !expired && Date.parse(c.expiresAt) - now < 5 * 60_000;
@@ -111,6 +115,8 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
           </button>
         </div>
       ) : (
+        <>
+        {c.reroute && <RerouteCard claim={c} label={label} />}
         <div className="actions">
           <button
             className="btn btn-primary btn-block"
@@ -119,6 +125,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
             {t('Delivered')} ✓
           </button>
         </div>
+        </>
       )}
     </section>
   );
@@ -193,5 +200,55 @@ function ExpiredNotice({ claims, pointName, now }: { claims: Claim[]; pointName:
         </p>
       ))}
     </section>
+  );
+}
+
+/** A shelter lowered its need while this load is on the road: suggest where it helps most. */
+function RerouteCard({ claim: c, label }: { claim: Claim; label: string }) {
+  const r = c.reroute!;
+  useEffect(() => {
+    navigator.vibrate?.([120, 80, 120]);
+  }, [r.createdAt]);
+  const dismiss = () => enqueue('dismiss', `${t('Keep going')} · ${label}`, `/api/claims/${c.claimId}/reroute-dismiss`, {}, { claimId: c.claimId });
+
+  if (!r.toShelterId) {
+    return (
+      <div className="reroute reroute-info" role="status">
+        <p className="small">
+          {t('{from} now needs {n} fewer, and no other shelter needs this right now. Deliver anyway — extras will be used.', {
+            from: r.fromShelterName,
+            n: r.surplus,
+          })}
+        </p>
+        <div className="actions">
+          <button className="btn btn-small" onClick={dismiss}>
+            {t('OK')}
+          </button>
+        </div>
+      </div>
+    );
+  }
+  return (
+    <div className="reroute" role="alert">
+      <p className="eyebrow">{t('Reroute suggested')}</p>
+      <p>
+        {t('{from} now needs {n} fewer.', { from: r.fromShelterName, n: r.surplus })}{' '}
+        <strong>{t('{to} still needs {need}', { to: r.toShelterName ?? '', need: r.toNeed ?? 0 })}</strong>
+        <span className="muted"> · {t('{km} km away', { km: r.distanceKm ?? 0 })}</span>
+      </p>
+      <div className="actions">
+        <button
+          className="btn btn-primary"
+          onClick={() =>
+            enqueue('reroute', `${t('Reroute to {to}', { to: r.toShelterName ?? '' })} · ${label}`, `/api/claims/${c.claimId}/reroute`, { shelterId: r.toShelterId }, { claimId: c.claimId })
+          }
+        >
+          {t('Go to {to}', { to: r.toShelterName ?? '' })}
+        </button>
+        <button className="btn btn-ghost" onClick={dismiss}>
+          {t('Keep going')}
+        </button>
+      </div>
+    </div>
   );
 }

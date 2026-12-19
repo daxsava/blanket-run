@@ -5,8 +5,8 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phases 0–4 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
-> shelter magic links, Hindi, claim expiry). Reroute, priority, audit page and deployment follow.
+> Status: Phases 0–5 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
+> shelter magic links, Hindi, claim expiry, mid-route rerouting). Priority, audit page and deployment follow.
 
 ## Run it locally
 
@@ -47,6 +47,15 @@ For a live demo set `CLAIM_TTL_SECONDS=60` in `.env`.
 
 DynamoDB Local never runs TTL deletes or Lambda triggers, so `npm run dev:worker` plays those roles
 locally, calling the exact `sweeper` and `stream` Lambda handlers that run in AWS.
+
+## Rerouting when a shelter's need changes mid-route
+
+When a shelter lowers its need (or another delivery fills it) while volunteers are already on the road, a Streams-triggered
+Lambda works out which loads are now surplus — earliest pickups keep their slot — and suggests the best other shelter by
+remaining need and distance: *"Charbagh now needs 6 fewer. Aminabad still needs 15 · 1.6 km away."* The volunteer taps
+**Go** or **Keep going**; nothing moves without them. Rerouting never changes stock, so the audit is unaffected.
+The app polls every 3 s while a load is on the road, so the card appears within seconds. Details in
+[docs/data-model.md](docs/data-model.md#rerouting-mid-route).
 
 ## Shelters update needs without an account
 

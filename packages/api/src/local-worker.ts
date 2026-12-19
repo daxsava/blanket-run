@@ -95,6 +95,8 @@ async function streamLoop() {
         else {
           const leases = records.filter((r) => r.eventName === 'REMOVE' && r.dynamodb?.Keys?.PK?.S?.startsWith('LEASE#')).length;
           if (leases) say(`stream: processed ${leases} lease removal(s)`);
+          const needs = records.filter((r) => r.dynamodb?.Keys?.SK?.S?.startsWith('NEED#')).length;
+          if (needs) say(`stream: evaluated reroutes for ${needs} need change(s)`);
         }
       }
       if (out.NextShardIterator) iterators.set(id, out.NextShardIterator);

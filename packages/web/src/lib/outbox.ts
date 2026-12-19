@@ -13,7 +13,7 @@ import { useSyncExternalStore } from 'react';
 import { API_BASE } from './api';
 import { authHeaders } from './session';
 
-export type OutboxKind = 'claim' | 'pickup' | 'deliver' | 'cancel';
+export type OutboxKind = 'claim' | 'pickup' | 'deliver' | 'cancel' | 'reroute' | 'dismiss';
 export type OutboxStatus = 'pending' | 'sending' | 'confirmed' | 'failed';
 
 export interface OutboxEntry {

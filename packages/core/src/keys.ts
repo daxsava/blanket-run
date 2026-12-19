@@ -31,5 +31,7 @@ export const gsi = {
   availableSk: (pointId: string, bundleId: string) => `POINT#${pointId}#${bundleId}`,
   volunteer: (volunteerId: string) => `VOL#${volunteerId}`,
   activeClaims: 'CLAIMS#ACTIVE',
+  /** Claims picked up and heading to a shelter (sparse). */
+  enroute: (shelterId: string) => `ENROUTE#${shelterId}`,
   ledger: 'LEDGER',
 };

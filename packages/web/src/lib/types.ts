@@ -66,6 +66,18 @@ export interface Claim {
   expiresAt: string;
   updatedAt?: string;
   shelterId?: string;
+  reroute?: RerouteSuggestion;
+}
+
+export interface RerouteSuggestion {
+  fromShelterId: string;
+  fromShelterName: string;
+  surplus: number;
+  toShelterId: string | null;
+  toShelterName?: string;
+  toNeed?: number;
+  distanceKm?: number;
+  createdAt: string;
 }
 
 export interface Alternative {

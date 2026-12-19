@@ -69,7 +69,24 @@ export interface Claim {
   createdAt: string;
   expiresAt: string;
   shelterId?: string;
+  pickedUpAt?: string;
+  reroute?: RerouteSuggestion;
   updatedAt: string;
+}
+
+export interface RerouteSuggestion {
+  /** Shelter the volunteer is heading to, whose need dropped. */
+  fromShelterId: string;
+  fromShelterName: string;
+  /** Units of this load the destination no longer needs. */
+  surplus: number;
+  /** Best other shelter, or null when no other shelter needs this item right now. */
+  toShelterId: string | null;
+  toShelterName?: string;
+  toNeed?: number;
+  distanceKm?: number;
+  why: string;
+  createdAt: string;
 }
 
 export type LedgerEventType = 'DONATION_IN' | 'CLAIMED' | 'PICKED_UP' | 'DELIVERED' | 'RELEASED' | 'EXPIRED';

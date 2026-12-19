@@ -1,6 +1,8 @@
 import {
+  acceptReroute,
   claimBundle,
   deliver,
+  dismissReroute,
   DomainError,
   getClaim,
   getPortalView,
@@ -124,6 +126,24 @@ route('POST', '/api/claims/:claimId/deliver', async (e, p, db) => {
   return transition(
     await deliver(db, { claimId: p.claimId!, volunteerId: who.volunteerId, shelterId: str(body, 'shelterId'), idempotencyKey: requireIdempotencyKey(e) }),
   );
+});
+
+route('POST', '/api/claims/:claimId/reroute', async (e, p, db) => {
+  const who = requireIdentity(e);
+  const body = parseBody(e);
+  const result = await acceptReroute(db, {
+    claimId: p.claimId!,
+    volunteerId: who.volunteerId,
+    toShelterId: str(body, 'shelterId'),
+    idempotencyKey: requireIdempotencyKey(e),
+  });
+  return transition(result as TransitionResult);
+});
+
+route('POST', '/api/claims/:claimId/reroute-dismiss', async (e, p, db) => {
+  const who = requireIdentity(e);
+  requireIdempotencyKey(e);
+  return transition((await dismissReroute(db, { claimId: p.claimId!, volunteerId: who.volunteerId })) as TransitionResult);
 });
 
 // ---------- shelter magic-link portal (no account; token in a header, never in the URL path) ----------
