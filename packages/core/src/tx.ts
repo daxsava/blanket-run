@@ -16,7 +16,13 @@ export type TxItem = NonNullable<TransactWriteCommandInput['TransactItems']>[num
  * - `write`: run these items as one transaction; on success return `result`.
  * - `done`:  nothing to write (e.g. a clean rejection); return `result` as is.
  */
-export type Plan<T> = { kind: 'write'; items: TxItem[]; result: T } | { kind: 'done'; result: T };
+export type Plan<T> =
+  | { kind: 'write'; items: TxItem[]; result: T }
+  /**
+   * `notOurs: true` = the plan can prove the state it saw was not made by an earlier attempt of this request
+   * (e.g. the bundle is held by a different volunteer), so the idempotency re-check can be skipped.
+   */
+  | { kind: 'done'; result: T; notOurs?: boolean };
 
 export class DomainError extends Error {
   constructor(
@@ -94,7 +100,7 @@ export async function runTransaction<T>(
       // The plan may have observed the effects of an earlier attempt of THIS request that committed
       // after our idempotency check above (e.g. "bundle already claimed" — by us). The transaction that
       // made those effects visible also wrote the idempotency record, so re-check before rejecting.
-      if (key) {
+      if (key && !p.notOurs) {
         const prior = await readIdempotency<T>(db, key);
         if (prior && prior.requestHash === hash && prior.op === opts.op) return { result: prior.result, replayed: true };
       }

@@ -11,4 +11,5 @@ export * from './expiry.ts';
 export * from './reroute.ts';
 export * from './weather.ts';
 export * from './priority.ts';
+export * from './demo.ts';
 export { DomainError, runTransaction, queryAll } from './tx.ts';

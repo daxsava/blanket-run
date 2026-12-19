@@ -145,7 +145,10 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
 
       // Expiry check at claim time: a claim past its expiry never blocks the next volunteer, even if the
       // sweeper hasn't run yet. Release it first (its own conditional transaction), then re-read.
-      if (bundle.status === 'CLAIMED' && bundle.claimId) {
+      // The bundle carries its claim's expiry, so a live claim costs no extra read here (this path runs for every
+      // loser of a race); only a claim that looks overdue is loaded and checked properly.
+      const overdue = !bundle.claimExpiresAt || bundle.claimExpiresAt <= now().toISOString();
+      if (bundle.status === 'CLAIMED' && bundle.claimId && overdue) {
         const holder = await getClaim(db, bundle.claimId);
         if (holder?.status === 'CLAIMED' && holder.expiresAt <= now().toISOString()) {
           await releaseClaim(db, { claimId: holder.claimId, reason: 'EXPIRED', now });
@@ -154,7 +157,10 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
       }
 
       if (bundle.status !== 'AVAILABLE') {
-        return { kind: 'done', result: await rejection(db, 'ALREADY_CLAIMED', bundle, input.pointId) };
+        // Held by someone else: cannot be an earlier attempt of this request, so skip the idempotency re-check
+        // (keeps the 19 losers of a race to two reads each).
+        const notOurs = Boolean(bundle.volunteerId) && bundle.volunteerId !== input.volunteerId;
+        return { kind: 'done', result: await rejection(db, 'ALREADY_CLAIMED', bundle, input.pointId), notOurs };
       }
       if (input.expectedVersion !== undefined && bundle.version !== input.expectedVersion) {
         return { kind: 'done', result: await rejection(db, 'STALE_VERSION', bundle, input.pointId) };
@@ -195,7 +201,7 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
             TableName: db.table,
             Key: keys.bundle(bundle.pointId, bundle.bundleId),
             UpdateExpression:
-              'SET #status = :claimed, claimId = :claimId, volunteerId = :vol, #version = :next, updatedAt = :at REMOVE GSI1PK, GSI1SK',
+              'SET #status = :claimed, claimId = :claimId, volunteerId = :vol, claimExpiresAt = :exp, #version = :next, updatedAt = :at REMOVE GSI1PK, GSI1SK',
             ConditionExpression: '#status = :available AND #version = :v',
             ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
             ExpressionAttributeValues: {
@@ -206,6 +212,7 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
               ':v': bundle.version,
               ':next': bundle.version + 1,
               ':at': at,
+              ':exp': claim.expiresAt,
             },
           },
         },
@@ -319,7 +326,7 @@ export async function releaseClaim(db: Db, input: ReleaseInput): Promise<Transit
             TableName: db.table,
             Key: keys.bundle(claim.pointId, claim.bundleId),
             UpdateExpression:
-              'SET #status = :available, GSI1PK = :g1pk, GSI1SK = :g1sk, updatedAt = :at ADD #version :one REMOVE claimId, volunteerId',
+              'SET #status = :available, GSI1PK = :g1pk, GSI1SK = :g1sk, updatedAt = :at ADD #version :one REMOVE claimId, volunteerId, claimExpiresAt',
             ConditionExpression: '#status = :claimed AND claimId = :claimId',
             ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
             ExpressionAttributeValues: {
@@ -412,7 +419,7 @@ export async function pickUp(db: Db, input: PickUpInput): Promise<TransitionResu
           Update: {
             TableName: db.table,
             Key: keys.bundle(claim.pointId, claim.bundleId),
-            UpdateExpression: 'SET #status = :transit, updatedAt = :at ADD #version :one',
+            UpdateExpression: 'SET #status = :transit, updatedAt = :at ADD #version :one REMOVE claimExpiresAt',
             ConditionExpression: '#status = :claimed AND claimId = :claimId',
             ExpressionAttributeNames: { '#status': 'status', '#version': 'version' },
             ExpressionAttributeValues: { ':transit': 'IN_TRANSIT', ':claimed': 'CLAIMED', ':claimId': claim.claimId, ':at': at, ':one': 1 },

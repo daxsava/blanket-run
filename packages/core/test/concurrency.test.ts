@@ -1,9 +1,12 @@
+import { AsyncLocalStorage } from 'node:async_hooks';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
 import {
   claimBundle,
   deliver,
   DomainError,
+  donate,
+  pointsById,
   getPointDetail,
   getShelterDetail,
   pickUp,
@@ -98,6 +101,59 @@ describe('claims under concurrency', () => {
     // Every bundle is now claimed; nothing left on hand anywhere.
     const after = await runAudit(db);
     for (const r of after.rows) expect(r.counter.onHand).toBe(0);
+    await expectAuditClean();
+  });
+});
+
+describe('rejection cost', () => {
+  it('a rejected claim makes at most 3 DynamoDB requests, even with 19 arriving at once (fast on any backend)', async () => {
+    // Who wins a race is covered above. This measures what a rejection costs: the bundle is taken, then 19
+    // volunteers try it at the same moment. (Racers that read before the winner commits also try a write and
+    // are rejected by the transaction instead; that path is bounded by the retry loop.)
+    await seedSmall(db);
+    const { bundle } = await donate(db, { pointId: 'p-hazratganj', itemType: 'BLANKET_ADULT', size: 'STD', qty: 10 });
+    expect((await claimBundle(db, { pointId: bundle.pointId, bundleId: bundle.bundleId, volunteerId: 'first' })).ok).toBe(true);
+    await pointsById(db); // steady state: the points list (shared, cached 60 s) is already warm
+
+    // Count every DynamoDB request each claimant makes (a shared in-flight read counts once, for whoever started it).
+    const als = new AsyncLocalStorage<{ requests: number; log: string[] }>();
+    const send = db.doc.send.bind(db.doc);
+    (db.doc as unknown as { send: typeof send }).send = ((cmd: { constructor: { name: string } }, ...rest: unknown[]) => {
+      const s = als.getStore();
+      if (s) {
+        s.requests++;
+        const input = (cmd as unknown as { input?: { IndexName?: string; Key?: { PK?: string } } }).input;
+        s.log.push(`${cmd.constructor.name.replace('Command', '')}:${input?.IndexName ?? input?.Key?.PK?.split('#')[0] ?? ''}`);
+      }
+      return (send as (...a: unknown[]) => unknown)(cmd, ...rest);
+    }) as typeof send;
+    let results: { ok: boolean; alternatives: number; requests: number; log: string[] }[];
+    try {
+      results = await Promise.all(
+        Array.from({ length: 19 }, (_, i) => {
+          const s = { requests: 0, log: [] as string[] };
+          return als.run(s, async () => {
+            const r = await claimBundle(db, {
+              pointId: bundle.pointId,
+              bundleId: bundle.bundleId,
+              expectedVersion: bundle.version,
+              volunteerId: `cost-${i}`,
+              idempotencyKey: randomUUID(),
+            });
+            return { ok: r.ok, alternatives: r.ok ? 0 : r.alternatives.length, ...s };
+          });
+        }),
+      );
+    } finally {
+      (db.doc as unknown as { send: typeof send }).send = send;
+    }
+
+    for (const r of results) {
+      expect(r.ok).toBe(false);
+      expect(r.alternatives).toBeGreaterThan(0);
+      // idempotency check + bundle read + (at most) the shared alternatives query
+      expect(r.requests, r.log.join(', ')).toBeLessThanOrEqual(3);
+    }
     await expectAuditClean();
   });
 });

@@ -53,6 +53,8 @@ export interface Bundle {
   volunteerId?: string;
   createdAt: string;
   updatedAt: string;
+  /** Set while CLAIMED: the claim's expiry, so claim-time expiry checks need no extra read. */
+  claimExpiresAt?: string;
 }
 
 export type ClaimStatus = 'CLAIMED' | 'PICKED_UP' | 'DELIVERED' | 'RELEASED' | 'EXPIRED';

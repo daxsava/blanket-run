@@ -5,9 +5,9 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phases 0–6 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
-> shelter magic links, Hindi, claim expiry, mid-route rerouting, cold-based priority).
-> Audit page, race-test button and deployment follow.
+> Status: Phases 0–7 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
+> shelter magic links, Hindi, claim expiry, mid-route rerouting, cold-based priority,
+> coordinator screen with race test and audit). Deployment and demo polish follow.
 
 ## Run it locally
 
@@ -22,6 +22,7 @@ npm test                  # concurrency guarantees against DynamoDB Local
 npm run audit             # replay the ledger and compare with live stock
 npm run dev:api           # Lambda handler behind a local HTTP adapter, :3001
 npm run dev:web           # volunteer app, http://localhost:5173 (also on your phone via LAN IP)
+                          # coordinator screen (race test, audit): http://localhost:5173/admin
 npm run dev:worker        # sweeper schedule + TTL emulator + Streams poller (same Lambda handlers)
 # or all at once: npm run dev
 ```
@@ -48,6 +49,22 @@ For a live demo set `CLAIM_TTL_SECONDS=60` in `.env`.
 
 DynamoDB Local never runs TTL deletes or Lambda triggers, so `npm run dev:worker` plays those roles
 locally, calling the exact `sweeper` and `stream` Lambda handlers that run in AWS.
+
+## Coordinator screen: race test and audit (`/admin`)
+
+- **Race test.** Fires 10, 20 or 50 claims for one bundle as separate HTTP requests at the same moment (in AWS, separate
+  Lambda invocations). They use the normal claim path. Result locally: **1 winner, 19 rejected, 19/19 offered an alternative,
+  slowest rejection ~225 ms** round trip. The winning claim is then released so the demo can be repeated; both events are
+  in the ledger.
+- **Audit.** Replays every ledger event from zero and compares it, per point and item, with the live counter and with
+  the bundles counted by status. Green when all three agree; mismatched cells turn red.
+- **Simulate a bad write** (only with `DEMO_TOOLS=true`): adds 1 to a counter *without* a ledger event — the kind of
+  bug the ledger exists to catch — and the audit turns red at once. **Undo** puts it back.
+- **Ledger feed:** the latest events, newest first.
+
+Why rejections are fast: a losing claim reads only its idempotency record and the bundle (the bundle carries its
+claim's expiry, so no claim read), and simultaneous losers share one alternatives query. A test asserts at most
+3 DynamoDB requests per loser, a guarantee that holds on any machine, unlike a wall-clock check against DynamoDB Local.
 
 ## Rerouting when a shelter's need changes mid-route
 

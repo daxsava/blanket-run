@@ -9,6 +9,13 @@ import {
   getPointDetail,
   listPoints,
   rankShelters,
+  pickRaceTarget,
+  releaseRaceWinner,
+  ledgerTail,
+  demoToolsEnabled,
+  tamperStock,
+  RACER_PREFIX,
+  type ItemType,
   listVolunteerClaims,
   pickUp,
   releaseClaim,
@@ -172,6 +179,68 @@ route('POST', '/api/admin/shelters/:shelterId/link', async (e, p, db) => {
   requireCoordinator(e);
   const token = await rotateShelterToken(db, p.shelterId!);
   return json(200, { shelterId: p.shelterId, token, path: `/shelter#t=${token}` });
+});
+
+// ---------- coordinator demo tools: race test, ledger feed, tamper ----------
+
+route('POST', '/api/admin/race/target', async (e, _p, db) => {
+  requireCoordinator(e);
+  const body = parseBody(e);
+  const pointId = typeof body.pointId === 'string' ? body.pointId : undefined;
+  const target = await pickRaceTarget(db, pointId);
+  if (!target) throw new HttpError(409, 'NO_RACEABLE_BUNDLE');
+  return json(200, { ...target, runId: Math.random().toString(36).slice(2, 10) });
+});
+
+/**
+ * One racer's claim. The browser sends N of these at once, so in AWS each is a separate Lambda invocation.
+ * It is the normal claim (same transaction, same optimistic lock, same idempotency); only the volunteer id is
+ * a synthetic `race-<run>-<n>`, because one coordinator is playing N volunteers.
+ */
+route('POST', '/api/admin/race/claim', async (e, _p, db) => {
+  requireCoordinator(e);
+  const body = parseBody(e);
+  const runId = str(body, 'runId');
+  const racer = optInt(body, 'racer');
+  if (!/^[a-z0-9]{4,12}$/.test(runId) || racer === undefined || racer < 1 || racer > 100) throw new HttpError(400, 'BAD_RACER');
+  const started = performance.now();
+  const result = await claimBundle(db, {
+    pointId: str(body, 'pointId'),
+    bundleId: str(body, 'bundleId'),
+    expectedVersion: optInt(body, 'expectedVersion'),
+    volunteerId: `${RACER_PREFIX}${runId}-${racer}`,
+    idempotencyKey: requireIdempotencyKey(e),
+  });
+  const serverMs = Math.round(performance.now() - started);
+  return json(result.ok ? 201 : 409, { ...result, racer, serverMs });
+});
+
+route('POST', '/api/admin/race/release', async (e, _p, db) => {
+  requireCoordinator(e);
+  const r = await releaseRaceWinner(db, str(parseBody(e), 'claimId'));
+  return json(r.ok ? 200 : 409, r);
+});
+
+route('GET', '/api/admin/ledger', async (e, _p, db) => {
+  requireCoordinator(e);
+  const limit = Number(e.queryStringParameters?.limit ?? 30);
+  return json(200, { events: await ledgerTail(db, Number.isFinite(limit) ? limit : 30) });
+});
+
+route('GET', '/api/admin/demo', async (e) => {
+  requireCoordinator(e);
+  return json(200, { demoTools: demoToolsEnabled() });
+});
+
+/** Demo only (DEMO_TOOLS=true): change a counter with no ledger event, to show the audit catching drift. */
+route('POST', '/api/admin/tamper', async (e, _p, db) => {
+  requireCoordinator(e);
+  if (!demoToolsEnabled()) throw new HttpError(403, 'DEMO_TOOLS_DISABLED');
+  const body = parseBody(e);
+  const delta = optInt(body, 'delta');
+  if (delta !== 1 && delta !== -1) throw new HttpError(400, 'DELTA_MUST_BE_PLUS_OR_MINUS_ONE');
+  await tamperStock(db, { pointId: str(body, 'pointId'), itemType: str(body, 'itemType') as ItemType, size: str(body, 'size'), delta });
+  return json(200, { ok: true });
 });
 
 // ---------- dispatch ----------

@@ -27,12 +27,14 @@ export async function listPoints(db: Db): Promise<CollectionPoint[]> {
 }
 
 /** Points change rarely; cache them for alternative lookups so a rejection stays well under 1 s. */
-const pointCache = new WeakMap<Db, { at: number; byId: Map<string, CollectionPoint> }>();
-export async function pointsById(db: Db): Promise<Map<string, CollectionPoint>> {
+// Caches the promise, so concurrent callers (a burst of race losers) share one in-flight read.
+const pointCache = new WeakMap<Db, { at: number; byId: Promise<Map<string, CollectionPoint>> }>();
+export function pointsById(db: Db): Promise<Map<string, CollectionPoint>> {
   const hit = pointCache.get(db);
   if (hit && Date.now() - hit.at < 60_000) return hit.byId;
-  const byId = new Map((await listPoints(db)).map((p) => [p.pointId, p]));
+  const byId = listPoints(db).then((points) => new Map(points.map((p) => [p.pointId, p])));
   pointCache.set(db, { at: Date.now(), byId });
+  byId.catch(() => pointCache.delete(db));
   return byId;
 }
 
@@ -144,18 +146,33 @@ export async function setNeed(
  * A4: the sparse AVAIL# index only contains bundles that are AVAILABLE right now,
  * so this is one Query plus an in-memory distance sort.
  */
+/**
+ * Available bundles of one item. When many claims lose at once (19 losers of a race), they share one query:
+ * concurrent callers join the in-flight read, and its result is reused for 300 ms. Alternatives are only
+ * suggestions (claiming one is still fully checked), so a few hundred ms of staleness is harmless.
+ */
+const availableCache = new WeakMap<Db, Map<string, { at: number; items: Promise<Record<string, unknown>[]> }>>();
+function availableOf(db: Db, itemType: ItemType, size: string): Promise<Record<string, unknown>[]> {
+  let byKey = availableCache.get(db);
+  if (!byKey) availableCache.set(db, (byKey = new Map()));
+  const key = `${itemType}#${size}`;
+  const hit = byKey.get(key);
+  if (hit && Date.now() - hit.at < 300) return hit.items;
+  const items = queryAll(db, {
+    IndexName: 'GSI1',
+    KeyConditionExpression: 'GSI1PK = :pk',
+    ExpressionAttributeValues: { ':pk': gsi.available(itemType, size) },
+  });
+  byKey.set(key, { at: Date.now(), items });
+  items.catch(() => byKey!.delete(key));
+  return items;
+}
+
 export async function findAlternatives(
   db: Db,
   args: { itemType: ItemType; size: string; near?: GeoPoint; excludeBundleId?: string; limit?: number },
 ): Promise<Alternative[]> {
-  const [items, points] = await Promise.all([
-    queryAll(db, {
-      IndexName: 'GSI1',
-      KeyConditionExpression: 'GSI1PK = :pk',
-      ExpressionAttributeValues: { ':pk': gsi.available(args.itemType, args.size) },
-    }),
-    pointsById(db),
-  ]);
+  const [items, points] = await Promise.all([availableOf(db, args.itemType, args.size), pointsById(db)]);
   return items
     .map((i) => strip<Bundle>(i))
     .filter((b) => b.status === 'AVAILABLE' && b.bundleId !== args.excludeBundleId)
