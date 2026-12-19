@@ -21,6 +21,8 @@ import { getShelterDetail, listShelters, type Need } from './catalog.ts';
 import type { Db } from './db.ts';
 import { distanceKm } from './geo.ts';
 import { gsi, keys } from './keys.ts';
+import { shelterPriority, type Priority } from './priority.ts';
+import { tonightMinC } from './weather.ts';
 import { getClaim, type TransitionResult } from './operations.ts';
 import { queryAll, runTransaction, strip } from './tx.ts';
 import type { Claim, ItemType, RerouteSuggestion, Shelter } from './types.ts';
@@ -43,32 +45,38 @@ export interface Candidate {
   /** Units it still needs after loads already heading there. */
   netNeed: number;
   distanceKm: number;
+  priority: Priority;
   score: number;
 }
 
 /**
- * Score = 60% how much of the surplus it absorbs + 40% closeness (from the original destination,
- * which is where the volunteer is heading). Phase 6 adds tonight's cold and the shelter's size.
+ * Score = 50% how much of the surplus it absorbs + 30% closeness (from the original destination, which is
+ * where the volunteer is heading) + 20% urgency (tonight's cold, people, waiting time — see priority.ts).
  */
-export function scoreCandidate(netNeed: number, surplus: number, km: number): number {
+export function scoreCandidate(netNeed: number, surplus: number, km: number, urgency = 0): number {
   const coverage = Math.min(netNeed, surplus) / surplus;
   const closeness = 1 / (1 + km / 3);
-  return Math.round((0.6 * coverage + 0.4 * closeness) * 1000) / 1000;
+  return Math.round((0.5 * coverage + 0.3 * closeness + 0.2 * (urgency / 100)) * 1000) / 1000;
 }
 
 async function rankCandidates(
   db: Db,
-  args: { itemType: ItemType; size: string; from: Shelter; surplus: number; allocated: Map<string, number> },
+  args: { itemType: ItemType; size: string; from: Shelter; surplus: number; allocated: Map<string, number>; now: Clock },
 ): Promise<Candidate[]> {
   const shelters = (await listShelters(db)).filter((s) => s.shelterId !== args.from.shelterId);
   const rows = await Promise.all(
     shelters.map(async (s) => {
-      const [detail, inbound] = await Promise.all([getShelterDetail(db, s.shelterId), listEnroute(db, s.shelterId)]);
+      const [detail, inbound, forecast] = await Promise.all([
+        getShelterDetail(db, s.shelterId),
+        listEnroute(db, s.shelterId),
+        tonightMinC(db, s.lat, s.lng, { now: args.now }),
+      ]);
+      const priority = shelterPriority(detail?.shelter ?? s, detail?.needs ?? [], forecast.minC, forecast.source, args.now());
       const need = outstanding(detail?.needs.find((n) => n.itemType === args.itemType && n.size === args.size));
       const coming = inbound.filter((c) => c.itemType === args.itemType && c.size === args.size).reduce((n, c) => n + c.qty, 0);
       const netNeed = need - coming - (args.allocated.get(s.shelterId) ?? 0);
       const km = Math.round(distanceKm(args.from, s) * 10) / 10;
-      return { shelter: s, netNeed, distanceKm: km, score: netNeed > 0 ? scoreCandidate(netNeed, args.surplus, km) : 0 };
+      return { shelter: s, netNeed, distanceKm: km, priority, score: netNeed > 0 ? scoreCandidate(netNeed, args.surplus, km, priority.score) : 0 };
     }),
   );
   return rows.filter((r) => r.netNeed > 0).sort((a, b) => b.score - a.score);
@@ -103,7 +111,7 @@ export async function evaluateReroutes(db: Db, shelterId: string, itemType: Item
     const surplus = claim.qty - remaining;
     remaining = 0;
 
-    const [best] = await rankCandidates(db, { itemType, size, from: detail.shelter, surplus, allocated });
+    const [best] = await rankCandidates(db, { itemType, size, from: detail.shelter, surplus, allocated, now });
     if (best) allocated.set(best.shelter.shelterId, (allocated.get(best.shelter.shelterId) ?? 0) + Math.min(surplus, best.netNeed));
 
     const suggestion: RerouteSuggestion = best
@@ -115,7 +123,8 @@ export async function evaluateReroutes(db: Db, shelterId: string, itemType: Item
           toShelterName: best.shelter.name,
           toNeed: best.netNeed,
           distanceKm: best.distanceKm,
-          why: `${detail.shelter.name} needs ${surplus} fewer; ${best.shelter.name} still needs ${best.netNeed} (${best.distanceKm} km away)`,
+          toReason: best.priority.reason,
+          why: `${detail.shelter.name} needs ${surplus} fewer; ${best.shelter.name} still needs ${best.netNeed} (${best.distanceKm} km away; ${best.priority.reason})`,
           createdAt: now().toISOString(),
         }
       : {

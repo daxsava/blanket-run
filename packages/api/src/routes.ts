@@ -7,9 +7,8 @@ import {
   getClaim,
   getPortalView,
   getPointDetail,
-  getShelterDetail,
   listPoints,
-  listShelters,
+  rankShelters,
   listVolunteerClaims,
   pickUp,
   releaseClaim,
@@ -46,25 +45,19 @@ function transition(result: TransitionResult): Result {
 
 /** Everything the volunteer home screen needs, in one round trip. */
 route('GET', '/api/overview', async (_e, _p, db) => {
-  const [points, shelters] = await Promise.all([listPoints(db), listShelters(db)]);
-  const [pointDetails, shelterDetails] = await Promise.all([
-    Promise.all(points.map((p) => getPointDetail(db, p.pointId))),
-    Promise.all(shelters.map((s) => getShelterDetail(db, s.shelterId))),
-  ]);
+  const points = await listPoints(db);
+  const [pointDetails, ranked] = await Promise.all([Promise.all(points.map((p) => getPointDetail(db, p.pointId))), rankShelters(db)]);
   return json(200, {
     points: pointDetails.flatMap((d) =>
       d ? [{ ...d.point, stock: d.stock, bundles: d.bundles.filter((b) => b.status === 'AVAILABLE') }] : [],
     ),
-    shelters: shelterDetails.flatMap((d) =>
-      d
-        ? [
-            {
-              ...d.shelter,
-              needs: d.needs.map((n) => ({ ...n, outstanding: Math.max(0, n.requested - n.delivered) })),
-            },
-          ]
-        : [],
-    ),
+    // Most urgent first (tonight's cold, people, waiting time); each carries the parts of its score.
+    shelters: ranked.map((r) => ({
+      ...r.shelter,
+      rank: r.rank,
+      priority: r.priority,
+      needs: r.needs.map((n) => ({ ...n, outstanding: Math.max(0, n.requested - n.delivered) })),
+    })),
     serverTime: new Date().toISOString(),
   });
 });

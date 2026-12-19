@@ -46,6 +46,20 @@ export interface ShelterView {
   lng: number;
   people: number;
   needs: NeedView[];
+  rank: number;
+  priority: Priority;
+}
+
+export type ForecastSource = 'live' | 'cached' | 'stale' | 'estimate' | 'fixed';
+
+export interface Priority {
+  score: number;
+  minC: number;
+  forecast: ForecastSource;
+  people: number;
+  waitingMinutes: number;
+  outstanding: number;
+  parts: { cold: number; people: number; waiting: number; gap: number };
 }
 
 export interface Overview {

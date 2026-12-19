@@ -1,24 +1,46 @@
 import { t } from '../lib/i18n';
-import { itemIcon, itemLabel, timeAgo } from '../lib/labels';
+import { itemIcon, itemLabel, priorityReason, timeAgo, topDriver } from '../lib/labels';
 import type { Overview } from '../lib/types';
 
 export function SheltersView({ data }: { data: Overview }) {
   const now = Date.parse(data.serverTime);
-  const shelters = data.shelters
-    .map((s) => ({ ...s, open: s.needs.filter((n) => n.outstanding > 0) }))
-    .sort((a, b) => b.open.reduce((n, x) => n + x.outstanding, 0) - a.open.reduce((n, x) => n + x.outstanding, 0));
+  // Already ranked by the server: tonight's cold, people, waiting time.
+  const shelters = [...data.shelters]
+    .sort((a, b) => a.rank - b.rank)
+    .map((s) => ({ ...s, open: s.needs.filter((n) => n.outstanding > 0) }));
+  const temps = shelters.map((s) => s.priority.minC);
+  const coldest = temps.length ? Math.round(Math.min(...temps)) : undefined;
+  const guessed = shelters.some((s) => s.priority.forecast === 'estimate' || s.priority.forecast === 'stale');
 
   return (
     <div className="stack">
+      {coldest !== undefined && (
+        <p className="forecast">
+          🌡️ {t('Lucknow tonight: down to {c}°C', { c: coldest })}
+          <span className="muted small"> · {t('most urgent first')}</span>
+          {guessed && <span className="muted small"> · * {t('estimate, forecast unavailable')}</span>}
+        </p>
+      )}
       {shelters.map((s) => (
-        <section key={s.shelterId} className="card">
+        <section key={s.shelterId} className={`card ${s.priority.score >= 60 ? 'card-urgent' : ''}`}>
           <header className="card-head">
             <div>
-              <h2>{s.name}</h2>
+              <h2>
+                <span className="rank">#{s.rank}</span> {s.name}
+              </h2>
               <p className="muted small">{s.address}</p>
             </div>
-            <span className="pill">{t('{n} people', { n: s.people })}</span>
+            {s.priority.score > 0 && (
+              <div className="urgency" title={t('Urgency score')}>
+                <strong>{s.priority.score}</strong>
+                <span className="small">{topDriver(s.priority, shelters.map((x) => x.priority))}</span>
+              </div>
+            )}
           </header>
+          <p className="why small">{priorityReason(s.priority)}</p>
+          <div className="meter" aria-hidden>
+            <span style={{ width: `${s.priority.score}%` }} />
+          </div>
           {s.open.length === 0 ? (
             <p className="muted">{t('All needs met for tonight.')} ✓</p>
           ) : (

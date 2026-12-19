@@ -121,13 +121,18 @@ export async function updateShelterNeeds(
   if (input.needs.length === 0 && input.people === undefined) return { ok: true };
 
   const at = new Date().toISOString();
+  // Outstanding before this edit: when a need goes from met (0) to open again, the waiting clock restarts.
+  // Safe to read first: every write below is conditioned on the version we read.
+  const current = await getPortalView(db, shelterId);
+  const wasOpen = new Map(current?.needs.map((x) => [`${x.itemType}#${x.size}`, x.outstanding > 0]) ?? []);
   const items: TxItem[] = input.needs.map((n) => ({
     Update: {
       TableName: db.table,
       Key: keys.need(shelterId, n.itemType, n.size),
       UpdateExpression:
         'SET shelterId = :s, itemType = :it, #size = :sz, requested = if_not_exists(delivered, :zero) + :out, ' +
-        'openedAt = if_not_exists(openedAt, :at), updatedAt = :at, #version = if_not_exists(#version, :zero) + :one',
+        `openedAt = ${n.outstanding > 0 && !wasOpen.get(`${n.itemType}#${n.size}`) ? ':at' : 'if_not_exists(openedAt, :at)'}, ` +
+        'updatedAt = :at, #version = if_not_exists(#version, :zero) + :one',
       ConditionExpression: n.expectedVersion === 0 ? 'attribute_not_exists(#version)' : '#version = :v',
       ExpressionAttributeNames: { '#size': 'size', '#version': 'version' },
       ExpressionAttributeValues: {

@@ -5,8 +5,9 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phases 0–5 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
-> shelter magic links, Hindi, claim expiry, mid-route rerouting). Priority, audit page and deployment follow.
+> Status: Phases 0–6 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
+> shelter magic links, Hindi, claim expiry, mid-route rerouting, cold-based priority).
+> Audit page, race-test button and deployment follow.
 
 ## Run it locally
 
@@ -56,6 +57,23 @@ remaining need and distance: *"Charbagh now needs 6 fewer. Aminabad still needs 
 **Go** or **Keep going**; nothing moves without them. Rerouting never changes stock, so the audit is unaffected.
 The app polls every 3 s while a load is on the road, so the card appears within seconds. Details in
 [docs/data-model.md](docs/data-model.md#rerouting-mid-route).
+
+## Priority based on cold
+
+Shelters are ranked by an urgency score (0–100) and each shows *why*: **"9°C tonight · 40 people · waiting 4h"**.
+
+| Part | Weight | Full marks at |
+|---|---|---|
+| Tonight's minimum temperature ([Open-Meteo](https://open-meteo.com), free, no key) | 40% | 2°C (16°C scores 0) |
+| People sleeping there | 25% | 60 |
+| Age of the oldest open request | 20% | 8 hours |
+| Share of people still without an item | 15% | 100% |
+
+A shelter with nothing outstanding scores 0. "Tonight" means the coldest hour from now (or 18:00) until 09:00 local time.
+One forecast per ~10 km grid cell, cached for an hour in the table so every Lambda shares it. If Open-Meteo is down
+we use the last value, then a seasonal estimate, and the app marks it with `*` instead of passing it off as a forecast.
+The score orders the Shelters tab, the volunteer's destination list and reroute suggestions (20% of the reroute score).
+When a met need is reopened, its waiting clock restarts.
 
 ## Shelters update needs without an account
 

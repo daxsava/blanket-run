@@ -85,6 +85,8 @@ export interface RerouteSuggestion {
   toShelterName?: string;
   toNeed?: number;
   distanceKm?: number;
+  /** Why the new shelter is urgent, e.g. "6°C tonight · 40 people · waiting 3h". */
+  toReason?: string;
   why: string;
   createdAt: string;
 }

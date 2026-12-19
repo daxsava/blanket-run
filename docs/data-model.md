@@ -36,6 +36,7 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | Claim           | `CLAIM#<claimId>`     | `META`                               | `VOL#<volunteerId>` / `<createdAt>`              | `CLAIMS#ACTIVE` / `<expiresAt>` *while CLAIMED*; `ENROUTE#<shelterId>` / `<pickedUpAt>` *while PICKED_UP* |
 | Ledger event    | `LEDGER#<pointId>`    | `<itemType>#<size>#<ulid>`           |                                                  | `LEDGER` / `<at>#<eventId>`      |
 | Idempotency rec | `IDEMP#<key>`         | `IDEMP`                              |                                                  |                                  |
+| Forecast cache  | `WEATHER#<lat,lng 0.1°>` | `TONIGHT`                          | `minC`, `fetchedAt`, `ttl` (2 days)             |                                  |
 | Claim lease     | `LEASE#<claimId>`     | `LEASE`                              | `ttl` = claim expiry (epoch s); deleted on pickup/cancel |                  |
 
 **Sparse indexes do the filtering for us.** A bundle only carries `GSI1PK` while it is AVAILABLE, so A4

@@ -95,6 +95,16 @@ registerTranslations('hi', {
   '{item} from {place} was not picked up in time and went back to stock for other volunteers.':
     '{place} से {item} समय पर नहीं उठाया गया, इसलिए दूसरे स्वयंसेवकों के लिए वापस स्टॉक में चला गया।',
 
+  '{c}°C tonight': 'आज रात {c}°C',
+  'all needs met': 'सब ज़रूरतें पूरी',
+  'Lucknow tonight: down to {c}°C': 'लखनऊ में आज रात {c}°C तक',
+  'most urgent first': 'सबसे ज़रूरी पहले',
+  'estimate, forecast unavailable': 'अनुमान, मौसम पूर्वानुमान उपलब्ध नहीं',
+  'Urgency score': 'ज़रूरत स्कोर',
+  Coldest: 'सबसे ठंडा',
+  'Most people': 'सबसे ज़्यादा लोग',
+  'Waiting longest': 'सबसे लंबा इंतज़ार',
+  'Biggest gap': 'सबसे बड़ी कमी',
   'Reroute suggested': 'रास्ता बदलने का सुझाव',
   '{from} now needs {n} fewer.': '{from} को अब {n} कम चाहिए।',
   '{to} still needs {need}': '{to} को अभी भी {need} चाहिए',

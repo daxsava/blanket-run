@@ -2,7 +2,7 @@ import { useEffect, useState } from 'react';
 import { StatusChip } from '../components/StatusChip';
 import { useNow } from '../lib/api';
 import { t } from '../lib/i18n';
-import { countdown, itemIcon, itemLabel } from '../lib/labels';
+import { countdown, itemIcon, itemLabel, priorityReason } from '../lib/labels';
 import { clearHistory, enqueue, retryNow, useOutbox, type OutboxEntry } from '../lib/outbox';
 import type { Claim, Overview } from '../lib/types';
 
@@ -56,10 +56,10 @@ export function MyRunsView({ data, claims }: { data: Overview; claims: Claim[] }
 }
 
 function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; data: Overview; now: number; pointName: string; pending?: OutboxEntry }) {
-  // Shelters that still need this exact item come first.
+  // Shelters that still need this exact item come first, most urgent (cold, people, waiting) at the top.
   const options = data.shelters
     .map((s) => ({ s, need: s.needs.find((n) => n.itemType === c.itemType && n.size === c.size)?.outstanding ?? 0 }))
-    .sort((a, b) => b.need - a.need);
+    .sort((a, b) => Number(b.need > 0) - Number(a.need > 0) || b.s.priority.score - a.s.priority.score || b.need - a.need);
   const [shelterId, setShelterId] = useState(c.shelterId ?? options[0]?.s.shelterId ?? '');
   // Follow the server when the destination changes (e.g. after accepting a reroute).
   useEffect(() => {
@@ -92,7 +92,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
       <select id={`dest-${c.claimId}`} value={shelterId} onChange={(e) => setShelterId(e.target.value)} disabled={Boolean(pending)}>
         {options.map(({ s, need }) => (
           <option key={s.shelterId} value={s.shelterId}>
-            {s.name} {need > 0 ? `— ${t('needs {n}', { n: need })}` : ''}
+            {s.name} {need > 0 ? `— ${t('needs {n}', { n: need })} · ${Math.round(s.priority.minC)}°C` : ''}
           </option>
         ))}
       </select>
@@ -116,7 +116,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
         </div>
       ) : (
         <>
-        {c.reroute && <RerouteCard claim={c} label={label} />}
+        {c.reroute && <RerouteCard claim={c} label={label} data={data} />}
         <div className="actions">
           <button
             className="btn btn-primary btn-block"
@@ -204,8 +204,9 @@ function ExpiredNotice({ claims, pointName, now }: { claims: Claim[]; pointName:
 }
 
 /** A shelter lowered its need while this load is on the road: suggest where it helps most. */
-function RerouteCard({ claim: c, label }: { claim: Claim; label: string }) {
+function RerouteCard({ claim: c, label, data }: { claim: Claim; label: string; data: Overview }) {
   const r = c.reroute!;
+  const dest = data.shelters.find((s) => s.shelterId === r.toShelterId);
   useEffect(() => {
     navigator.vibrate?.([120, 80, 120]);
   }, [r.createdAt]);
@@ -236,6 +237,7 @@ function RerouteCard({ claim: c, label }: { claim: Claim; label: string }) {
         <strong>{t('{to} still needs {need}', { to: r.toShelterName ?? '', need: r.toNeed ?? 0 })}</strong>
         <span className="muted"> · {t('{km} km away', { km: r.distanceKm ?? 0 })}</span>
       </p>
+      {dest && <p className="small muted">{priorityReason(dest.priority)}</p>}
       <div className="actions">
         <button
           className="btn btn-primary"
