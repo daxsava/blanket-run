@@ -4,7 +4,7 @@ import { authHeaders } from './session';
 export const API_BASE: string = import.meta.env.VITE_API_URL ?? '';
 
 export async function getJson<T>(path: string): Promise<T> {
-  const res = await fetch(API_BASE + path, { headers: authHeaders(), signal: AbortSignal.timeout(10_000) });
+  const res = await fetch(API_BASE + path, { headers: await authHeaders(), signal: AbortSignal.timeout(10_000) });
   if (!res.ok) throw new Error(`HTTP ${res.status}`);
   return res.json() as Promise<T>;
 }

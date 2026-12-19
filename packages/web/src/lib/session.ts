@@ -25,7 +25,23 @@ export function signOut() {
   localStorage.removeItem(KEY);
 }
 
-export function authHeaders(): Record<string, string> {
+/** Which sign-in the build uses: the local name-only demo, or Amazon Cognito (deployed). */
+export const AUTH_MODE: 'local' | 'cognito' = import.meta.env.VITE_AUTH === 'cognito' ? 'cognito' : 'local';
+
+/**
+ * Headers that identify the caller. Local: the demo identity headers (the API only trusts them with
+ * AUTH_MODE=local). Deployed: the Cognito ID token, verified by API Gateway's JWT authorizer.
+ * Async because Amplify may refresh the token first; offline that throws and the outbox simply retries later.
+ */
+export async function authHeaders(opts: { coordinator?: boolean } = {}): Promise<Record<string, string>> {
+  if (AUTH_MODE === 'cognito') {
+    const { idToken } = await import('./cognito');
+    return { authorization: `Bearer ${await idToken()}` };
+  }
   const s = getSession();
-  return s ? { 'x-volunteer-id': s.volunteerId, 'x-volunteer-name': encodeURIComponent(s.name) } : {};
+  return {
+    'x-volunteer-id': s?.volunteerId ?? 'coordinator',
+    ...(s ? { 'x-volunteer-name': encodeURIComponent(s.name) } : {}),
+    ...(opts.coordinator ? { 'x-role': 'coordinator' } : {}),
+  };
 }

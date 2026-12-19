@@ -11,6 +11,10 @@ const hi: Record<string, string> = {};
 let lang: Lang = (localStorage.getItem('br.lang') as Lang) ?? 'en';
 const listeners = new Set<() => void>();
 
+export function getLang(): Lang {
+  return lang;
+}
+
 export function setLang(next: Lang) {
   lang = next;
   localStorage.setItem('br.lang', next);

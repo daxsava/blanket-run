@@ -19,7 +19,13 @@
     "dev:api": "npm run dev -w @blanketrun/api",
     "dev:web": "npm run dev -w @blanketrun/web",
     "dev": "npm run db:up && (npm run dev:api & npm run dev:worker & npm run dev:web & wait)",
-    "dev:worker": "npm run worker -w @blanketrun/api"
+    "dev:worker": "npm run worker -w @blanketrun/api",
+    "deploy:infra": "npm run deploy -w @blanketrun/infra",
+    "deploy:web": "bash scripts/deploy-web.sh",
+    "deploy": "npm run deploy:infra && npm run deploy:web",
+    "seed:aws": "tsx scripts/seed.ts --aws",
+    "make-coordinator": "bash scripts/make-coordinator.sh",
+    "synth": "npm run synth -w @blanketrun/infra"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

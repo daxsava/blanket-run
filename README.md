@@ -27,6 +27,32 @@ npm run dev:worker        # sweeper schedule + TTL emulator + Streams poller (sa
 # or all at once: npm run dev
 ```
 
+## Deploy to AWS
+
+One CDK stack (`packages/infra`) creates everything: the DynamoDB table (Streams + TTL + point-in-time recovery),
+three Lambdas (API, sweeper, stream) on Node 24 / arm64, an HTTP API with a Cognito JWT authorizer, a Cognito user
+pool with a `coordinators` group, an EventBridge 1-minute schedule, and an Amplify Hosting app for the React build.
+
+```bash
+aws login                                   # or: aws configure sso — region ap-south-1
+(cd packages/infra && npx cdk bootstrap)    # once per account/region
+npm run deploy                              # infra (≈5 min first time), then builds + uploads the web app
+npm run seed:aws -- --yes                   # sample Lucknow data; links in .local/shelter-links-aws.md
+npm run make-coordinator -- you@example.org # after you sign up in the app: race test + audit access
+```
+
+- **Auth:** volunteers sign up with email (Amplify Auth UI, Hindi labels included). The API trusts only the
+  verified ID token: `sub` is the volunteer id, `cognito:groups` gates coordinator routes. `AUTH_MODE` is never set in AWS.
+- **Shelter portal** routes are the only unauthenticated ones; the magic-link token is the credential, and they are
+  throttled to 5 req/s (burst 10). Everything else allows bursts of 200, enough for a 50-racer demo.
+- **Streams are filtered** at the event source: only lease removals and need changes invoke the stream Lambda.
+- **Demo tools** (the tamper button) are on in the hackathon deploy: `cdk.json` → `demoTools`. Set it to `"false"` for real use.
+- **Tear down:** `npm run destroy -w @blanketrun/infra` removes everything, including the table.
+
+Why plain CDK instead of an Amplify Gen 2 backend: the brief wanted claim/stock logic as plain Lambdas with direct
+DynamoDB calls. Gen 2 would generate its own CDK around ours; one stack is less to debug. The frontend still uses
+**Amplify Hosting** and **Amplify Auth** (the JS library and Authenticator UI) against the stack's Cognito pool.
+
 ## Bad connectivity, handled
 
 Volunteers are on phones at night. Every action (claim, pickup, deliver, cancel) goes into a

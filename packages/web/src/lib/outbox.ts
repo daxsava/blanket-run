@@ -130,7 +130,7 @@ async function send(e: OutboxEntry) {
     if (isFlaky() && Math.random() < 0.35) throw new NetworkError('Simulated drop: request never reached the server');
     const res = await fetch(API_BASE + e.path, {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'idempotency-key': e.id, ...authHeaders() },
+      headers: { 'content-type': 'application/json', 'idempotency-key': e.id, ...(await authHeaders()) },
       body: JSON.stringify(e.body),
       signal: AbortSignal.timeout(10_000),
     });

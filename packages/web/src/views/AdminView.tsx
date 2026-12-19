@@ -8,18 +8,9 @@ import type { Bundle, ItemType, Overview } from '../lib/types';
  * Coordinator screen (judges' demo): race test, audit, ledger feed, tamper.
  * In AWS these routes require the Cognito group `coordinators`; locally the `x-role: coordinator` header.
  */
-function headers(extra: Record<string, string> = {}): Record<string, string> {
-  const base = authHeaders();
-  return {
-    'x-volunteer-id': base['x-volunteer-id'] ?? 'coordinator',
-    'x-role': 'coordinator',
-    'content-type': 'application/json',
-    ...extra,
-  };
-}
-
 async function api<T>(method: string, path: string, body?: unknown, extra?: Record<string, string>): Promise<{ status: number; body: T }> {
-  const res = await fetch(API_BASE + path, { method, headers: headers(extra), body: body === undefined ? undefined : JSON.stringify(body) });
+  const headers = { 'content-type': 'application/json', ...(await authHeaders({ coordinator: true })), ...extra };
+  const res = await fetch(API_BASE + path, { method, headers, body: body === undefined ? undefined : JSON.stringify(body) });
   return { status: res.status, body: (await res.json()) as T };
 }
 
@@ -87,7 +78,14 @@ export function AdminView() {
     void api<{ demoTools: boolean }>('GET', '/api/admin/demo').then((r) => setDemoTools(Boolean(r.body.demoTools)));
   }, [refresh]);
 
-  if (forbidden) return <main className="app admin"><p className="card">Coordinators only.</p></main>;
+  if (forbidden)
+    return (
+      <main className="app admin">
+        <p className="card">
+          Coordinators only. Ask an admin to add your account to the <code>coordinators</code> group (see README), then sign in again.
+        </p>
+      </main>
+    );
 
   return (
     <main className="app admin">

@@ -1,9 +1,9 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import { ClaimFailures } from './components/ClaimFailures';
 import { usePoll } from './lib/api';
 import { setLang, t, useLang } from './lib/i18n';
 import { setFlaky, useFlaky, useOutbox } from './lib/outbox';
-import { getSession, signOut, type Session } from './lib/session';
+import { AUTH_MODE, getSession, signOut, type Session } from './lib/session';
 import type { Claim, Overview } from './lib/types';
 import { MyRunsView } from './views/MyRunsView';
 import { PickupView } from './views/PickupView';
@@ -12,7 +12,20 @@ import { SignIn } from './views/SignIn';
 
 type Tab = 'pickup' | 'shelters' | 'runs';
 
+const CognitoGate = lazy(() => import('./components/CognitoGate'));
+
 export function App() {
+  if (AUTH_MODE === 'cognito') {
+    return (
+      <Suspense fallback={null}>
+        <CognitoGate>{(session, signOut) => <Home session={session} onSignOut={signOut} />}</CognitoGate>
+      </Suspense>
+    );
+  }
+  return <LocalApp />;
+}
+
+function LocalApp() {
   const [session, setSession] = useState<Session | null>(getSession);
   if (!session) return <SignIn onSignedIn={setSession} />;
   return (
