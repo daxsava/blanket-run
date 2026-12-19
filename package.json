@@ -1,0 +1,26 @@
+{
+  "name": "blanket-run",
+  "private": true,
+  "type": "module",
+  "workspaces": [
+    "packages/*"
+  ],
+  "engines": {
+    "node": ">=24"
+  },
+  "scripts": {
+    "db:up": "docker compose up -d dynamodb",
+    "db:down": "docker compose down",
+    "db:create": "tsx --env-file-if-exists=.env scripts/create-table.ts",
+    "seed": "tsx --env-file-if-exists=.env scripts/seed.ts",
+    "audit": "tsx --env-file-if-exists=.env scripts/audit.ts",
+    "test": "npm run test -w @blanketrun/core",
+    "typecheck": "npm run typecheck -w @blanketrun/core"
+  },
+  "devDependencies": {
+    "@types/node": "^24.0.0",
+    "tsx": "^4.19.0",
+    "typescript": "^5.7.0",
+    "vitest": "^3.0.0"
+  }
+}

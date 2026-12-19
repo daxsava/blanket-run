@@ -1,0 +1,15 @@
+services:
+  dynamodb:
+    image: amazon/dynamodb-local:latest
+    container_name: blanketrun-dynamodb
+    # -sharedDb: one DB file regardless of credentials/region, so CLI, scripts and tests all see the same tables.
+    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
+    user: root
+    working_dir: /home/dynamodblocal
+    ports:
+      - "8000:8000"
+    volumes:
+      - dynamodb-data:/home/dynamodblocal/data
+
+volumes:
+  dynamodb-data:
