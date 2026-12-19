@@ -1,0 +1,30 @@
+import { useState } from 'react';
+import { t } from '../lib/i18n';
+import { signIn, type Session } from '../lib/session';
+
+export function SignIn({ onSignedIn }: { onSignedIn: (s: Session) => void }) {
+  const [name, setName] = useState('');
+  return (
+    <main className="signin">
+      <div className="brand-lg">
+        <span className="logo" aria-hidden>▤</span>
+        <h1>Blanket Run</h1>
+        <p className="muted">{t('Warm blankets to night shelters, tonight.')}</p>
+      </div>
+      <form
+        className="card"
+        onSubmit={(e) => {
+          e.preventDefault();
+          if (name.trim()) onSignedIn(signIn(name));
+        }}
+      >
+        <label htmlFor="name">{t('Your name')}</label>
+        <input id="name" value={name} onChange={(e) => setName(e.target.value)} placeholder="Ravi Kumar" autoFocus maxLength={40} />
+        <button className="btn btn-primary btn-block" disabled={!name.trim()}>
+          {t('Start volunteering')}
+        </button>
+        <p className="fineprint">{t('Local demo sign-in. The deployed app uses Amazon Cognito.')}</p>
+      </form>
+    </main>
+  );
+}

@@ -1,0 +1,160 @@
+import { useState } from 'react';
+import { StatusChip } from '../components/StatusChip';
+import { useNow } from '../lib/api';
+import { t } from '../lib/i18n';
+import { countdown, itemIcon, itemLabel } from '../lib/labels';
+import { clearHistory, enqueue, retryNow, useOutbox, type OutboxEntry } from '../lib/outbox';
+import type { Claim, Overview } from '../lib/types';
+
+const ACTIVE = new Set(['CLAIMED', 'PICKED_UP']);
+
+export function MyRunsView({ data, claims }: { data: Overview; claims: Claim[] }) {
+  const outbox = useOutbox();
+  const now = useNow();
+  const active = claims.filter((c) => ACTIVE.has(c.status));
+  const history = claims.filter((c) => !ACTIVE.has(c.status)).slice(0, 10);
+  const pointName = (id: string) => data.points.find((p) => p.pointId === id)?.name ?? id;
+  const pendingFor = (claimId: string) =>
+    outbox.find((e) => e.meta?.claimId === claimId && (e.status === 'pending' || e.status === 'sending'));
+
+  return (
+    <div className="stack">
+      {active.length === 0 && (
+        <section className="card empty">
+          <p>{t('No active runs. Claim a bundle from the Pick up tab.')}</p>
+        </section>
+      )}
+
+      {active.map((c) => (
+        <ActiveRun key={c.claimId} claim={c} data={data} now={now} pointName={pointName(c.pointId)} pending={pendingFor(c.claimId)} />
+      ))}
+
+      <SyncQueue entries={outbox} />
+
+      {history.length > 0 && (
+        <section className="card">
+          <h3>{t('Earlier runs')}</h3>
+          <ul className="rows">
+            {history.map((c) => (
+              <li key={c.claimId} className="row">
+                <span className="row-icon" aria-hidden>
+                  {itemIcon(c.itemType)}
+                </span>
+                <span className="row-main small">
+                  {c.qty} × {itemLabel(c.itemType, c.size)} · {pointName(c.pointId)}
+                </span>
+                <span className={`tag tag-${c.status.toLowerCase()}`}>{t(c.status)}</span>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+    </div>
+  );
+}
+
+function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; data: Overview; now: number; pointName: string; pending?: OutboxEntry }) {
+  // Shelters that still need this exact item come first.
+  const options = data.shelters
+    .map((s) => ({ s, need: s.needs.find((n) => n.itemType === c.itemType && n.size === c.size)?.outstanding ?? 0 }))
+    .sort((a, b) => b.need - a.need);
+  const [shelterId, setShelterId] = useState(c.shelterId ?? options[0]?.s.shelterId ?? '');
+  const label = `${c.qty} × ${itemLabel(c.itemType, c.size)}`;
+  const expired = c.status === 'CLAIMED' && Date.parse(c.expiresAt) <= now;
+
+  return (
+    <section className="card card-active">
+      <header className="card-head">
+        <div>
+          <p className="eyebrow">{c.status === 'CLAIMED' ? t('Claimed — go pick it up') : t('On the road')}</p>
+          <h2>
+            {itemIcon(c.itemType)} {label}
+          </h2>
+          <p className="muted small">{t('from {place}', { place: pointName })}</p>
+        </div>
+        {c.status === 'CLAIMED' && (
+          <div className={`timer ${expired ? 'timer-expired' : ''}`} title={t('Claim expires')}>
+            {expired ? t('Expired') : countdown(c.expiresAt, now)}
+          </div>
+        )}
+      </header>
+
+      <label className="small muted" htmlFor={`dest-${c.claimId}`}>
+        {t('Deliver to')}
+      </label>
+      <select id={`dest-${c.claimId}`} value={shelterId} onChange={(e) => setShelterId(e.target.value)} disabled={Boolean(pending)}>
+        {options.map(({ s, need }) => (
+          <option key={s.shelterId} value={s.shelterId}>
+            {s.name} {need > 0 ? `— ${t('needs {n}', { n: need })}` : ''}
+          </option>
+        ))}
+      </select>
+
+      {pending ? (
+        <div className="actions">
+          <StatusChip entry={pending} />
+        </div>
+      ) : c.status === 'CLAIMED' ? (
+        <div className="actions">
+          <button
+            className="btn btn-primary"
+            disabled={expired}
+            onClick={() => enqueue('pickup', `${t('Picked up')} ${label}`, `/api/claims/${c.claimId}/pickup`, { shelterId }, { claimId: c.claimId })}
+          >
+            {t('I picked it up')}
+          </button>
+          <button className="btn btn-ghost" onClick={() => enqueue('cancel', `${t('Cancel')} ${label}`, `/api/claims/${c.claimId}/cancel`, {}, { claimId: c.claimId })}>
+            {t('Cancel')}
+          </button>
+        </div>
+      ) : (
+        <div className="actions">
+          <button
+            className="btn btn-primary btn-block"
+            onClick={() => enqueue('deliver', `${t('Delivered')} ${label}`, `/api/claims/${c.claimId}/deliver`, { shelterId }, { claimId: c.claimId })}
+          >
+            {t('Delivered')} ✓
+          </button>
+        </div>
+      )}
+    </section>
+  );
+}
+
+function SyncQueue({ entries }: { entries: OutboxEntry[] }) {
+  if (entries.length === 0) return null;
+  const pending = entries.some((e) => e.status === 'pending');
+  return (
+    <section className="card">
+      <header className="card-head">
+        <h3>{t('Sync status')}</h3>
+        <div className="row-gap">
+          {pending && (
+            <button className="btn btn-small" onClick={retryNow}>
+              {t('Retry now')}
+            </button>
+          )}
+          <button className="btn btn-small btn-ghost" onClick={clearHistory}>
+            {t('Clear')}
+          </button>
+        </div>
+      </header>
+      <ul className="rows">
+        {entries
+          .slice()
+          .reverse()
+          .slice(0, 8)
+          .map((e) => (
+            <li key={e.id} className="row row-sync">
+              <span className="row-main small">
+                {e.label}
+                {e.lastError && e.status !== 'confirmed' && <span className="sync-error">{e.lastError}</span>}
+              </span>
+              <StatusChip entry={e} />
+            </li>
+          ))}
+      </ul>
+      <p className="fineprint">{t('Every action keeps the same key on every retry, so nothing is ever counted twice.')}</p>
+    </section>
+  );
+}

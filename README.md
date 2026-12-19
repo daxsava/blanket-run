@@ -5,8 +5,8 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phase 0–1 done (data model, claim engine, concurrency tests, seed). UI, expiry, reroute,
-> priority, audit page and deployment follow.
+> Status: Phases 0–2 done (data model, claim engine, concurrency tests, seed, API, volunteer app).
+> Shelter magic links, expiry, reroute, priority, audit page and deployment follow.
 
 ## Run it locally
 
@@ -19,7 +19,21 @@ npm run db:up             # DynamoDB Local on :8000
 npm run seed              # 4 collection points, 6 shelters in Lucknow
 npm test                  # concurrency guarantees against DynamoDB Local
 npm run audit             # replay the ledger and compare with live stock
+npm run dev:api           # Lambda handler behind a local HTTP adapter, :3001
+npm run dev:web           # volunteer app, http://localhost:5173 (also on your phone via LAN IP)
 ```
+
+## Bad connectivity, handled
+
+Volunteers are on phones at night. Every action (claim, pickup, deliver, cancel) goes into a
+persistent **outbox** (`packages/web/src/lib/outbox.ts`) with a UUID that is sent as the
+`Idempotency-Key` on every attempt:
+
+- **Sending… / Retrying… (try n)** — network error or 5xx: retried with exponential backoff, and immediately when the phone comes back online. Survives a page reload.
+- **Confirmed** — server said yes. *Confirmed (already saved)* means an earlier attempt had already reached the server and the reply was lost; the server returned the original result and counted nothing twice.
+- **Failed** — a definite no (e.g. someone else claimed it). A failed claim shows the nearest alternative bundles with one-tap claim.
+
+Tick **Simulate bad network** in the app footer to drop ~35% of requests *and* ~35% of replies.
 
 ## How concurrency is guaranteed (short version)
 
@@ -49,6 +63,8 @@ Full data model with access patterns, keys and GSIs: [docs/data-model.md](docs/d
 
 ```
 packages/core     claim/stock engine, ledger, audit (plain DynamoDB SDK v3 calls)
+packages/api      Lambda handler (API Gateway HTTP API v2) + local server adapter
+packages/web      React + Vite mobile-first volunteer app
 scripts/          seed, audit, create-table
 docs/             data model
 ```

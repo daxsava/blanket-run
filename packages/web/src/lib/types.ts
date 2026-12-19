@@ -1,0 +1,79 @@
+export type ItemType = 'BLANKET_ADULT' | 'BLANKET_KIDS' | 'JACKET_ADULT' | 'JACKET_KIDS';
+
+export interface Bundle {
+  bundleId: string;
+  pointId: string;
+  itemType: ItemType;
+  size: string;
+  qty: number;
+  status: string;
+  version: number;
+}
+
+export interface StockCounter {
+  itemType: ItemType;
+  size: string;
+  onHand: number;
+  claimed: number;
+  inTransit: number;
+  delivered: number;
+}
+
+export interface PointView {
+  pointId: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  stock: StockCounter[];
+  bundles: Bundle[];
+}
+
+export interface NeedView {
+  itemType: ItemType;
+  size: string;
+  requested: number;
+  delivered: number;
+  outstanding: number;
+  openedAt: string;
+}
+
+export interface ShelterView {
+  shelterId: string;
+  name: string;
+  address: string;
+  lat: number;
+  lng: number;
+  people: number;
+  needs: NeedView[];
+}
+
+export interface Overview {
+  points: PointView[];
+  shelters: ShelterView[];
+  serverTime: string;
+}
+
+export interface Claim {
+  claimId: string;
+  bundleId: string;
+  pointId: string;
+  itemType: ItemType;
+  size: string;
+  qty: number;
+  status: 'CLAIMED' | 'PICKED_UP' | 'DELIVERED' | 'RELEASED' | 'EXPIRED';
+  createdAt: string;
+  expiresAt: string;
+  shelterId?: string;
+}
+
+export interface Alternative {
+  bundleId: string;
+  pointId: string;
+  pointName: string;
+  itemType: ItemType;
+  size: string;
+  qty: number;
+  version: number;
+  distanceKm: number;
+}

@@ -1,4 +1,4 @@
-import { GetCommand } from '@aws-sdk/lib-dynamodb';
+import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
 import { findAlternatives, getBundle, pointsById } from './catalog.ts';
 import type { Db } from './db.ts';
@@ -487,6 +487,21 @@ export async function deliver(db: Db, input: DeliverInput): Promise<TransitionRe
     },
   );
   return result.ok ? { ...result, replayed } : result;
+}
+
+/** A9: a volunteer's claims, newest first. */
+export async function listVolunteerClaims(db: Db, volunteerId: string, limit = 50): Promise<Claim[]> {
+  const res = await db.doc.send(
+    new QueryCommand({
+      TableName: db.table,
+      IndexName: 'GSI1',
+      KeyConditionExpression: 'GSI1PK = :pk',
+      ExpressionAttributeValues: { ':pk': gsi.volunteer(volunteerId) },
+      ScanIndexForward: false,
+      Limit: limit,
+    }),
+  );
+  return (res.Items ?? []).map((i) => strip<Claim>(i));
 }
 
 export { getClaim };

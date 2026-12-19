@@ -1,0 +1,128 @@
+import { useEffect, useState } from 'react';
+import { ClaimFailures } from './components/ClaimFailures';
+import { usePoll } from './lib/api';
+import { setLang, t, useLang } from './lib/i18n';
+import { setFlaky, useFlaky, useOutbox } from './lib/outbox';
+import { getSession, signOut, type Session } from './lib/session';
+import type { Claim, Overview } from './lib/types';
+import { MyRunsView } from './views/MyRunsView';
+import { PickupView } from './views/PickupView';
+import { SheltersView } from './views/SheltersView';
+import { SignIn } from './views/SignIn';
+
+type Tab = 'pickup' | 'shelters' | 'runs';
+
+export function App() {
+  const [session, setSession] = useState<Session | null>(getSession);
+  if (!session) return <SignIn onSignedIn={setSession} />;
+  return (
+    <Home
+      session={session}
+      onSignOut={() => {
+        signOut();
+        setSession(null);
+      }}
+    />
+  );
+}
+
+function useOnline() {
+  const [online, setOnline] = useState(navigator.onLine);
+  useEffect(() => {
+    const on = () => setOnline(true);
+    const off = () => setOnline(false);
+    window.addEventListener('online', on);
+    window.addEventListener('offline', off);
+    return () => {
+      window.removeEventListener('online', on);
+      window.removeEventListener('offline', off);
+    };
+  }, []);
+  return online;
+}
+
+function Home({ session, onSignOut }: { session: Session; onSignOut: () => void }) {
+  useLang(); // re-render on language change
+  const [tab, setTab] = useState<Tab>('pickup');
+  const overview = usePoll<Overview>('/api/overview', 8000);
+  const mine = usePoll<{ claims: Claim[] }>('/api/me/claims', 8000);
+  const outbox = useOutbox();
+  const flaky = useFlaky();
+  const online = useOnline();
+  const lang = useLang();
+
+  const claims = mine.data?.claims ?? [];
+  const activeCount = claims.filter((c) => c.status === 'CLAIMED' || c.status === 'PICKED_UP').length;
+  const pendingCount = outbox.filter((e) => e.status === 'pending' || e.status === 'sending').length;
+
+  // Jump to "My runs" when a claim is confirmed so the volunteer sees the countdown.
+  const [lastSeen, setLastSeen] = useState(() => outbox.filter((e) => e.kind === 'claim' && e.status === 'confirmed').length);
+  useEffect(() => {
+    const confirmed = outbox.filter((e) => e.kind === 'claim' && e.status === 'confirmed').length;
+    if (confirmed > lastSeen) setTab('runs');
+    setLastSeen(confirmed);
+  }, [outbox, lastSeen]);
+
+  return (
+    <div className="app">
+      <header className="topbar">
+        <div className="brand">
+          <span className="logo" aria-hidden>▤</span>
+          <span>Blanket Run</span>
+        </div>
+        <div className="topbar-actions">
+          <span className={`net ${online ? (flaky ? 'net-flaky' : 'net-ok') : 'net-off'}`} title={t('Connection')}>
+            {online ? (flaky ? t('Flaky') : t('Online')) : t('Offline')}
+            {pendingCount > 0 && ` · ${pendingCount}`}
+          </span>
+          <button className="btn btn-small btn-ghost" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label="Language">
+            {lang === 'en' ? 'हिं' : 'EN'}
+          </button>
+        </div>
+      </header>
+
+      <main className="content">
+        <ClaimFailures />
+        {overview.error && !overview.data && <p className="banner banner-warn">{t('Cannot reach the server. Retrying…')}</p>}
+        {!overview.data ? (
+          <div className="loading">{t('Loading…')}</div>
+        ) : tab === 'pickup' ? (
+          <PickupView data={overview.data} />
+        ) : tab === 'shelters' ? (
+          <SheltersView data={overview.data} />
+        ) : (
+          <MyRunsView data={overview.data} claims={claims} />
+        )}
+
+        <footer className="footer small muted">
+          <span>
+            {t('Signed in as {name}', { name: session.name })} ·{' '}
+            <button className="link" onClick={onSignOut}>
+              {t('Sign out')}
+            </button>
+          </span>
+          <label className="toggle">
+            <input type="checkbox" checked={flaky} onChange={(e) => setFlaky(e.target.checked)} />
+            {t('Simulate bad network')}
+          </label>
+        </footer>
+      </main>
+
+      <nav className="tabbar">
+        {(
+          [
+            ['pickup', '📦', t('Pick up')],
+            ['shelters', '🏠', t('Shelters')],
+            ['runs', '🛵', t('My runs')],
+          ] as const
+        ).map(([id, icon, label]) => (
+          <button key={id} className={`tab ${tab === id ? 'tab-active' : ''}`} onClick={() => setTab(id)}>
+            <span aria-hidden>{icon}</span>
+            <span>{label}</span>
+            {id === 'runs' && activeCount > 0 && <span className="badge">{activeCount}</span>}
+          </button>
+        ))}
+      </nav>
+    </div>
+  );
+}
