@@ -20,6 +20,8 @@ export const keys = {
     SK: `${itemType}#${size}#${eventId}`,
   }),
   idempotency: (key: string) => ({ PK: `IDEMP#${key}`, SK: 'IDEMP' }),
+  /** Short-lived item whose TTL deletion (→ Stream) is the backstop for claim expiry. */
+  lease: (claimId: string) => ({ PK: `LEASE#${claimId}`, SK: 'LEASE' }),
 };
 
 export const gsi = {

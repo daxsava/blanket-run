@@ -5,9 +5,8 @@ night shelters on cold winter nights. Blanket Run shows what every point has in 
 shelter needs, and which pickups volunteers have claimed — and **keeps stock exactly right** when two
 volunteers claim the same bundle at the same moment or a shelter's need changes mid-route.
 
-> Status: Phases 0–3 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
-> shelter magic links, Hindi).
-> Expiry, reroute, priority, audit page and deployment follow.
+> Status: Phases 0–4 done (data model, claim engine, concurrency tests, seed, API, volunteer app,
+> shelter magic links, Hindi, claim expiry). Reroute, priority, audit page and deployment follow.
 
 ## Run it locally
 
@@ -22,6 +21,8 @@ npm test                  # concurrency guarantees against DynamoDB Local
 npm run audit             # replay the ledger and compare with live stock
 npm run dev:api           # Lambda handler behind a local HTTP adapter, :3001
 npm run dev:web           # volunteer app, http://localhost:5173 (also on your phone via LAN IP)
+npm run dev:worker        # sweeper schedule + TTL emulator + Streams poller (same Lambda handlers)
+# or all at once: npm run dev
 ```
 
 ## Bad connectivity, handled
@@ -35,6 +36,17 @@ persistent **outbox** (`packages/web/src/lib/outbox.ts`) with a UUID that is sen
 - **Failed** — a definite no (e.g. someone else claimed it). A failed claim shows the nearest alternative bundles with one-tap claim.
 
 Tick **Simulate bad network** in the app footer to drop ~35% of requests *and* ~35% of replies.
+
+## Claims expire after 45 minutes
+
+A claim that is never picked up goes back into stock automatically — via three independent paths
+(claim-time check, a 1-minute sweeper, and DynamoDB TTL → Streams → Lambda as a backstop, because TTL
+deletion can lag). Every path writes one `EXPIRED` ledger event; duplicates and races are no-ops.
+Details in [docs/data-model.md](docs/data-model.md#claim-expiry-three-independent-paths).
+For a live demo set `CLAIM_TTL_SECONDS=60` in `.env`.
+
+DynamoDB Local never runs TTL deletes or Lambda triggers, so `npm run dev:worker` plays those roles
+locally, calling the exact `sweeper` and `stream` Lambda handlers that run in AWS.
 
 ## Shelters update needs without an account
 

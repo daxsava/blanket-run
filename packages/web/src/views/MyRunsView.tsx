@@ -19,6 +19,8 @@ export function MyRunsView({ data, claims }: { data: Overview; claims: Claim[] }
 
   return (
     <div className="stack">
+      <ExpiredNotice claims={claims} pointName={pointName} now={now} />
+
       {active.length === 0 && (
         <section className="card empty">
           <p>{t('No active runs. Claim a bundle from the Pick up tab.')}</p>
@@ -61,6 +63,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
   const [shelterId, setShelterId] = useState(c.shelterId ?? options[0]?.s.shelterId ?? '');
   const label = `${c.qty} × ${itemLabel(c.itemType, c.size)}`;
   const expired = c.status === 'CLAIMED' && Date.parse(c.expiresAt) <= now;
+  const low = c.status === 'CLAIMED' && !expired && Date.parse(c.expiresAt) - now < 5 * 60_000;
 
   return (
     <section className="card card-active">
@@ -73,7 +76,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
           <p className="muted small">{t('from {place}', { place: pointName })}</p>
         </div>
         {c.status === 'CLAIMED' && (
-          <div className={`timer ${expired ? 'timer-expired' : ''}`} title={t('Claim expires')}>
+          <div className={`timer ${expired ? 'timer-expired' : low ? 'timer-low' : ''}`} title={t('Claim expires')}>
             {expired ? t('Expired') : countdown(c.expiresAt, now)}
           </div>
         )}
@@ -155,6 +158,40 @@ function SyncQueue({ entries }: { entries: OutboxEntry[] }) {
           ))}
       </ul>
       <p className="fineprint">{t('Every action keeps the same key on every retry, so nothing is ever counted twice.')}</p>
+    </section>
+  );
+}
+
+const DISMISSED_KEY = 'br.expiredSeen';
+
+/** Tell the volunteer plainly when one of their claims timed out and went back to stock. */
+function ExpiredNotice({ claims, pointName, now }: { claims: Claim[]; pointName: (id: string) => string; now: number }) {
+  const [seen, setSeen] = useState<string[]>(() => JSON.parse(localStorage.getItem(DISMISSED_KEY) ?? '[]'));
+  const recent = claims.filter(
+    (c) => c.status === 'EXPIRED' && !seen.includes(c.claimId) && now - Date.parse(c.updatedAt ?? c.expiresAt) < 60 * 60_000,
+  );
+  if (recent.length === 0) return null;
+  const dismiss = () => {
+    const next = [...seen, ...recent.map((c) => c.claimId)].slice(-50);
+    localStorage.setItem(DISMISSED_KEY, JSON.stringify(next));
+    setSeen(next);
+  };
+  return (
+    <section className="banner banner-warn" role="status">
+      <div className="banner-head">
+        <strong>{t('Claim expired')}</strong>
+        <button className="btn btn-small btn-ghost" onClick={dismiss} aria-label={t('Dismiss')}>
+          ✕
+        </button>
+      </div>
+      {recent.map((c) => (
+        <p key={c.claimId} className="small">
+          {t('{item} from {place} was not picked up in time and went back to stock for other volunteers.', {
+            item: `${c.qty} × ${itemLabel(c.itemType, c.size)}`,
+            place: pointName(c.pointId),
+          })}
+        </p>
+      ))}
     </section>
   );
 }

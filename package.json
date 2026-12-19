@@ -18,7 +18,8 @@
     "typecheck": "npm run typecheck --workspaces --if-present",
     "dev:api": "npm run dev -w @blanketrun/api",
     "dev:web": "npm run dev -w @blanketrun/web",
-    "dev": "npm run db:up && (npm run dev:api & npm run dev:web & wait)"
+    "dev": "npm run db:up && (npm run dev:api & npm run dev:worker & npm run dev:web & wait)",
+    "dev:worker": "npm run worker -w @blanketrun/api"
   },
   "devDependencies": {
     "@types/node": "^24.0.0",

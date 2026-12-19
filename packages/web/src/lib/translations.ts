@@ -91,6 +91,10 @@ registerTranslations('hi', {
   'Claim this': 'इसे बुक करें',
   Dismiss: 'बंद करें',
 
+  'Claim expired': 'बुकिंग का समय खत्म',
+  '{item} from {place} was not picked up in time and went back to stock for other volunteers.':
+    '{place} से {item} समय पर नहीं उठाया गया, इसलिए दूसरे स्वयंसेवकों के लिए वापस स्टॉक में चला गया।',
+
   // shelter portal
   'Shelter needs': 'बसेरे की ज़रूरतें',
   'People staying tonight': 'आज रात रुकने वाले लोग',

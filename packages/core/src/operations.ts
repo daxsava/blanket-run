@@ -140,8 +140,19 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
       idempotencyKey: input.idempotencyKey,
     },
     async (): Promise<Plan<ClaimResult>> => {
-      const bundle = await getBundle(db, input.pointId, input.bundleId);
+      let bundle = await getBundle(db, input.pointId, input.bundleId);
       if (!bundle) return { kind: 'done', result: await rejection(db, 'NOT_FOUND', undefined, input.pointId) };
+
+      // Expiry check at claim time: a claim past its expiry never blocks the next volunteer, even if the
+      // sweeper hasn't run yet. Release it first (its own conditional transaction), then re-read.
+      if (bundle.status === 'CLAIMED' && bundle.claimId) {
+        const holder = await getClaim(db, bundle.claimId);
+        if (holder?.status === 'CLAIMED' && holder.expiresAt <= now().toISOString()) {
+          await releaseClaim(db, { claimId: holder.claimId, reason: 'EXPIRED', now });
+          bundle = (await getBundle(db, input.pointId, input.bundleId))!;
+        }
+      }
+
       if (bundle.status !== 'AVAILABLE') {
         return { kind: 'done', result: await rejection(db, 'ALREADY_CLAIMED', bundle, input.pointId) };
       }
@@ -218,6 +229,13 @@ export async function claimBundle(db: Db, input: ClaimInput): Promise<ClaimResul
               ...claim,
             },
             ConditionExpression: 'attribute_not_exists(PK)',
+          },
+        },
+        {
+          // TTL backstop: DynamoDB deletes this after expiry; the Stream REMOVE event releases the claim.
+          Put: {
+            TableName: db.table,
+            Item: { ...keys.lease(claimId), entity: 'LEASE', claimId, expiresAt: claim.expiresAt, ttl: Math.ceil(Date.parse(claim.expiresAt) / 1000) },
           },
         },
         ledger,
@@ -322,6 +340,7 @@ export async function releaseClaim(db: Db, input: ReleaseInput): Promise<Transit
           delta: { claimed: -claim.qty, onHand: claim.qty },
           at,
         }),
+        { Delete: { TableName: db.table, Key: keys.lease(claim.claimId) } }, // claim no longer expirable
         ledger,
       ];
       return { kind: 'write', items, result: { ok: true, claim: updated, replayed: false } };
@@ -402,6 +421,7 @@ export async function pickUp(db: Db, input: PickUpInput): Promise<TransitionResu
           delta: { claimed: -claim.qty, inTransit: claim.qty },
           at,
         }),
+        { Delete: { TableName: db.table, Key: keys.lease(claim.claimId) } }, // claim no longer expirable
         ledger,
       ];
       return { kind: 'write', items, result: { ok: true, claim: updated, replayed: false } };

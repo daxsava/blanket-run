@@ -111,6 +111,9 @@ input:focus-visible, select:focus-visible, .btn:focus-visible { outline: 2px sol
 
 .timer { font-variant-numeric: tabular-nums; font-weight: 700; font-size: 1.25rem; color: var(--accent); background: var(--surface-2); padding: 0.3rem 0.6rem; border-radius: 10px; }
 .timer-expired { color: var(--fail); font-size: 0.9rem; }
+.timer-low { color: var(--fail); animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: 0.55; } }
+@media (prefers-reduced-motion: reduce) { .timer-low { animation: none; } }
 
 .banner { border-radius: var(--radius); padding: 0.8rem 1rem; margin-bottom: 0.85rem; border: 1px solid; }
 .banner-head { display: flex; justify-content: space-between; align-items: center; }

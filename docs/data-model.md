@@ -19,6 +19,7 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | A10| Find active claims past their expiry                    | sweeper Lambda       | `GSI2` `GSI2PK = CLAIMS#ACTIVE`, `GSI2SK <= now` (sparse)        |
 | A11| Replay the ledger for one point                         | audit page           | `Query PK = LEDGER#<pointId>`                                    |
 | A12| Recent ledger events across the city (activity feed)    | coordinator          | `GSI2` `GSI2PK = LEDGER`, newest first                           |
+| A14| Release claims whose 45-min lease ran out           | TTL → Stream Lambda  | `LEASE#<claimId>` item with `ttl`; REMOVE event → release        |
 | A13| De-duplicate a retried write                            | every write          | `IDEMP#<key>` item, `attribute_not_exists(PK)` in the same tx    |
 
 ## 2. Items
@@ -34,6 +35,7 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | Claim           | `CLAIM#<claimId>`     | `META`                               | `VOL#<volunteerId>` / `<createdAt>`              | `CLAIMS#ACTIVE` / `<expiresAt>` *only while CLAIMED* |
 | Ledger event    | `LEDGER#<pointId>`    | `<itemType>#<size>#<ulid>`           |                                                  | `LEDGER` / `<at>#<eventId>`      |
 | Idempotency rec | `IDEMP#<key>`         | `IDEMP`                              |                                                  |                                  |
+| Claim lease     | `LEASE#<claimId>`     | `LEASE`                              | `ttl` = claim expiry (epoch s); deleted on pickup/cancel |                  |
 
 **Sparse indexes do the filtering for us.** A bundle only carries `GSI1PK` while it is AVAILABLE, so A4
 never returns claimed bundles. A claim only carries `GSI2PK` while it is CLAIMED, so the sweeper's
@@ -76,3 +78,13 @@ doesn't return the original result, so we don't rely on it.)
 ### Claim expiry vs pickup
 Both release and pickup require `claim.status = CLAIMED`. Whichever commits first wins; the other is
 cancelled. A bundle can't be both released and picked up.
+
+### Claim expiry (three independent paths)
+1. **On claim** — `claimBundle` sees a CLAIMED bundle whose claim is past `expiresAt`, releases it, then evaluates the new claim.
+2. **Sweeper** — EventBridge `rate(1 minute)` → Lambda queries GSI2 `CLAIMS#ACTIVE` with `GSI2SK <= now` and releases each.
+3. **TTL + Streams** — every claim writes a `LEASE#` item with `ttl`. When DynamoDB deletes it, the Stream
+   `REMOVE` record triggers a release. TTL deletion is best-effort and can lag, so it is a backstop, never the only path.
+
+All three call the same `releaseClaim(EXPIRED)`, conditioned on `status = CLAIMED AND expiresAt <= now`.
+Duplicate triggers, late triggers and pickup-vs-expiry races are therefore no-ops; each expiry writes exactly
+one `EXPIRED` ledger event (tested with sweeper + stream + 10 volunteers hitting the same claim at once).

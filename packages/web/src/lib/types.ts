@@ -64,6 +64,7 @@ export interface Claim {
   status: 'CLAIMED' | 'PICKED_UP' | 'DELIVERED' | 'RELEASED' | 'EXPIRED';
   createdAt: string;
   expiresAt: string;
+  updatedAt?: string;
   shelterId?: string;
 }
 
