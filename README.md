@@ -131,7 +131,7 @@ emulator and Streams poller, calling the same Lambda handlers) and `dev:web` (Vi
 
 ## Deploy to AWS
 
-One CDK stack (`packages/infra`) creates everything: the DynamoDB table (Streams + TTL + point-in-time recovery),
+One CDK stack (`packages/infra`) creates everything: the DynamoDB table (Streams + TTL; point-in-time backups are off to keep the demo free),
 three Lambdas (API, sweeper, stream) on Node 24 / arm64, an HTTP API with a Cognito JWT authorizer, a Cognito user
 pool with a `coordinators` group, an EventBridge 1-minute schedule, and an Amplify Hosting app for the React build.
 

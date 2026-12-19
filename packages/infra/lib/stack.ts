@@ -47,7 +47,8 @@ export class BlanketRunStack extends Stack {
       billing: Billing.onDemand(),
       timeToLiveAttribute: 'ttl',
       dynamoStream: StreamViewType.NEW_AND_OLD_IMAGES,
-      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: true },
+      // Backups off for the hackathon so the demo costs $0. Turn on for real use.
+      pointInTimeRecoverySpecification: { pointInTimeRecoveryEnabled: false },
       globalSecondaryIndexes: [
         { indexName: 'GSI1', partitionKey: { name: 'GSI1PK', type: AttributeType.STRING }, sortKey: { name: 'GSI1SK', type: AttributeType.STRING } },
         { indexName: 'GSI2', partitionKey: { name: 'GSI2PK', type: AttributeType.STRING }, sortKey: { name: 'GSI2SK', type: AttributeType.STRING } },
