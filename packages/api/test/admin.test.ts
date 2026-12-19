@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, it } from 'vitest';
-import { createDb, donate, dropTable, ensureTable, putPoint, type Db } from '@blanketrun/core';
+import { claimBundle, createDb, donate, dropTable, ensureTable, findAlternatives, getPortalView, putPoint, resolveShelterToken, rotateShelterToken, runAudit, SHELTERS, STOCK, type Db } from '@blanketrun/core';
 import type { Event } from '../src/http.ts';
 import { dispatch } from '../src/routes.ts';
 
@@ -70,7 +70,7 @@ describe('coordinator tools', () => {
         expect(l.body.alternatives[0].pointId).toBe('p2');
         // Wall-clock against DynamoDB Local depends on the machine and whatever else is using Local; this is a
         // sanity bound. The machine-independent guarantee (requests per loser) is in core/test/concurrency.test.ts.
-        expect(l.body.serverMs).toBeLessThan(3000);
+        expect(l.body.serverMs).toBeLessThan(5000);
       }
 
       const release = await call('POST', '/api/admin/race/release', { body: { claimId: winners[0]!.body.claim.claimId } });
@@ -105,5 +105,36 @@ describe('coordinator tools', () => {
     } finally {
       delete process.env.DEMO_TOOLS;
     }
+  });
+
+  it('warm-up answers with its instance id', async () => {
+    const r = await call('POST', '/api/admin/warm');
+    expect(r.status).toBe(200);
+    expect(r.body.instanceId).toMatch(/^[a-z0-9]+$/);
+  });
+
+  it('demo reset: back to seed data, audit OK, magic links still work, refused without DEMO_TOOLS', async () => {
+    process.env.DEMO_TOOLS = 'false';
+    expect((await call('POST', '/api/admin/reset')).status).toBe(403);
+    process.env.DEMO_TOOLS = 'true';
+
+    // First reset loads the demo data into this table; then make a link and some mess.
+    expect((await call('POST', '/api/admin/reset')).status).toBe(200);
+    const shelterId = SHELTERS[0]!.shelterId;
+    const token = await rotateShelterToken(db, shelterId);
+    const bundle = (await findAlternatives(db, { itemType: STOCK[0]![1], size: STOCK[0]![2] }))[0]!;
+    expect((await claimBundle(db, { pointId: bundle.pointId, bundleId: bundle.bundleId, volunteerId: 'v-mess', idempotencyKey: randomUUID() })).ok).toBe(true);
+
+    const r = await call('POST', '/api/admin/reset');
+    expect(r.status).toBe(200);
+    expect(r.body.bundles).toBe(STOCK.reduce((n, s) => n + s[4], 0));
+    const audit = await runAudit(db);
+    expect(audit.ok).toBe(true);
+    expect(audit.totalEvents).toBe(r.body.bundles); // only the fresh DONATION_IN events
+    expect((await call('GET', '/api/admin/ledger', { query: { limit: '100' } })).body.events.every((e: { type: string }) => e.type === 'DONATION_IN')).toBe(true);
+    // Same magic link still resolves to the shelter, with its needs reloaded.
+    expect(await resolveShelterToken(db, token)).toBe(shelterId);
+    expect((await getPortalView(db, shelterId))!.needs.length).toBeGreaterThan(0);
+    process.env.DEMO_TOOLS = 'false';
   });
 });

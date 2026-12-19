@@ -65,15 +65,22 @@ async function ttlLoop() {
 }
 
 // ---------- Streams → Lambda ----------
-async function streamLoop() {
-  const table = await db.client.send(new DescribeTableCommand({ TableName: db.table }));
-  const streamArn = table.Table?.LatestStreamArn;
+const currentStreamArn = async () => (await db.client.send(new DescribeTableCommand({ TableName: db.table }))).Table?.LatestStreamArn;
+
+/** Polls the table's stream until it errors or the table gets a new stream (e.g. `npm run seed` recreated it). */
+async function streamLoop(resumed: boolean) {
+  const streamArn = await currentStreamArn();
   if (!streamArn) throw new Error('Table has no stream');
   const iterators = new Map<string, string>();
   const finished = new Set<string>();
-  let first = true;
+  // On first start only new events; after a restart, read the new stream from its start so nothing is missed.
+  let first = !resumed;
 
-  for (;;) {
+  for (let tick = 0; ; tick++) {
+    if (tick % 5 === 4 && (await currentStreamArn()) !== streamArn) {
+      say('stream: table was recreated, switching to its new stream');
+      return;
+    }
     const desc = await streams.send(new DescribeStreamCommand({ StreamArn: streamArn }));
     for (const shard of desc.StreamDescription?.Shards ?? []) {
       const id = shard.ShardId!;
@@ -112,7 +119,14 @@ async function streamLoop() {
 say(`started: sweeper every ${sweepEvery / 1000}s, TTL emulator every 10s, stream poller every 1s on ${db.table}`);
 void sweepLoop();
 void ttlLoop();
-streamLoop().catch((e) => {
-  console.error('stream poller crashed', e);
-  process.exit(1);
-});
+void (async () => {
+  // Supervisor: DynamoDB Local restarts and table re-creation must not silently stop expiry and reroutes.
+  for (let resumed = false; ; resumed = true) {
+    try {
+      await streamLoop(resumed);
+    } catch (e) {
+      say(`stream poller error, restarting in 3s: ${(e as Error).name ?? e}`);
+      await sleep(3000);
+    }
+  }
+})();

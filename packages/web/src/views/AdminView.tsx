@@ -104,6 +104,7 @@ export function AdminView() {
         <RaceTest points={overview?.points ?? []} onDone={refresh} />
         <AuditPanel report={audit} onRun={refresh} demoTools={demoTools} />
         <LedgerPanel events={ledger} points={overview?.points ?? []} />
+        {demoTools && <ResetPanel onDone={refresh} />}
       </div>
     </main>
   );
@@ -119,6 +120,21 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
   const [results, setResults] = useState<RaceResult[]>([]);
   const [released, setReleased] = useState<boolean>();
   const [error, setError] = useState<string>();
+  const [warm, setWarm] = useState<{ count: number; instances: number; at: number }>();
+  const [phase, setPhase] = useState<'warming' | 'racing'>();
+
+  /**
+   * Fires `n` overlapping warm-up requests so `n` Lambda instances are running before the race; otherwise the first
+   * race after a quiet spell measures cold starts. Skipped if done for at least `n` in the last 4 minutes.
+   */
+  const warmUp = async (n: number) => {
+    if (warm && warm.count >= n && Date.now() - warm.at < 4 * 60_000) return;
+    setPhase('warming');
+    const ids = await Promise.all(
+      Array.from({ length: n }, () => api<{ instanceId?: string }>('POST', '/api/admin/warm').then((r) => r.body.instanceId, () => undefined)),
+    );
+    setWarm({ count: n, instances: new Set(ids.filter(Boolean)).size, at: Date.now() });
+  };
 
   const run = async () => {
     setRunning(true);
@@ -126,6 +142,8 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
     setReleased(undefined);
     setError(undefined);
     try {
+      await warmUp(count);
+      setPhase('racing');
       const t = await api<{ bundle: Bundle; pointName: string; runId: string; error?: string }>('POST', '/api/admin/race/target', pointId ? { pointId } : {});
       if (t.status !== 200) throw new Error(t.body.error ?? `HTTP ${t.status}`);
       setTarget(t.body);
@@ -156,6 +174,7 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
       setError(String(err));
     } finally {
       setRunning(false);
+      setPhase(undefined);
     }
   };
 
@@ -163,6 +182,7 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
   const losers = results.filter((r) => !r.ok);
   const offered = losers.filter((r) => (r.alternatives?.length ?? 0) > 0).length;
   const slowest = losers.reduce((m, r) => Math.max(m, r.clientMs), 0);
+  const slowestServer = losers.reduce((m, r) => Math.max(m, r.serverMs ?? 0), 0);
 
   return (
     <section className="card">
@@ -191,9 +211,15 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
       </div>
       <div className="actions">
         <button className="btn btn-primary" onClick={run} disabled={running}>
-          {running ? 'Racing…' : `Fire ${count} claims at once`}
+          {phase === 'warming' ? 'Warming up servers…' : running ? 'Racing…' : `Fire ${count} claims at once`}
         </button>
       </div>
+      {warm && (
+        <p className="muted small">
+          Warm-up: {warm.instances} server instance{warm.instances === 1 ? '' : 's'} ready
+          {warm.instances === 1 ? ' (local server; in AWS each racer gets its own Lambda)' : ''}.
+        </p>
+      )}
       {error && <p className="banner banner-fail small">{error}</p>}
 
       {results.length > 0 && target && (
@@ -204,6 +230,9 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
             </strong>
             <span>
               {offered}/{losers.length} offered an alternative · slowest rejection {slowest} ms
+            </span>
+            <span className="small muted" title="One browser plays every volunteer and opens at most 6 connections at a time on HTTP/1.1, so later racers queue in the browser. Real phones each have their own connection.">
+              Server time per rejection: at most {slowestServer} ms
             </span>
             <span className="small">
               {itemIcon(target.bundle.itemType)} {target.bundle.qty} × {itemLabel(target.bundle.itemType, target.bundle.size)} at {target.pointName}
@@ -229,6 +258,52 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
           </ol>
         </>
       )}
+    </section>
+  );
+}
+
+// ---------- demo reset ----------
+
+function ResetPanel({ onDone }: { onDone: () => Promise<void> }) {
+  const [state, setState] = useState<'idle' | 'confirm' | 'busy' | 'done' | 'failed'>('idle');
+  const [info, setInfo] = useState<string>();
+  const reset = async () => {
+    setState('busy');
+    const r = await api<{ ok?: boolean; deleted?: number; bundles?: number; ms?: number; error?: string }>('POST', '/api/admin/reset');
+    if (r.status !== 200) {
+      setState('failed');
+      setInfo(r.body.error ?? `HTTP ${r.status}`);
+      return;
+    }
+    setInfo(`Removed ${r.body.deleted} items, restocked ${r.body.bundles} bundles in ${((r.body.ms ?? 0) / 1000).toFixed(1)} s.`);
+    setState('done');
+    await onDone();
+  };
+  return (
+    <section className="card">
+      <p className="eyebrow">Between rehearsals</p>
+      <h2>Reset demo data</h2>
+      <p className="muted small">
+        Puts stock, needs, claims and the ledger back to the starting Lucknow data. Shelter magic links keep working. Volunteers
+        should reload the app afterwards.
+      </p>
+      <div className="actions">
+        {state === 'confirm' ? (
+          <>
+            <button className="btn btn-danger" onClick={reset}>
+              Yes, wipe and reseed
+            </button>
+            <button className="btn" onClick={() => setState('idle')}>
+              Cancel
+            </button>
+          </>
+        ) : (
+          <button className="btn" onClick={() => setState('confirm')} disabled={state === 'busy'}>
+            {state === 'busy' ? 'Resetting…' : 'Reset demo data'}
+          </button>
+        )}
+      </div>
+      {info && <p className={`small ${state === 'failed' ? 'banner banner-fail' : 'muted'}`}>{info}</p>}
     </section>
   );
 }

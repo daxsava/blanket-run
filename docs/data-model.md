@@ -19,9 +19,9 @@ Two overloaded GSIs: `GSI1` (`GSI1PK`/`GSI1SK`) and `GSI2` (`GSI2PK`/`GSI2SK`).
 | A10| Find active claims past their expiry                    | sweeper Lambda       | `GSI2` `GSI2PK = CLAIMS#ACTIVE`, `GSI2SK <= now` (sparse)        |
 | A11| Replay the ledger for one point                         | audit page           | `Query PK = LEDGER#<pointId>`                                    |
 | A12| Recent ledger events across the city (activity feed)    | coordinator          | `GSI2` `GSI2PK = LEDGER`, newest first                           |
-| A15| Loads on the road to a shelter (for rerouting)       | stream Lambda        | `GSI2` `GSI2PK = ENROUTE#<shelterId>`, sorted by pickup time (sparse) |
-| A14| Release claims whose 45-min lease ran out           | TTL → Stream Lambda  | `LEASE#<claimId>` item with `ttl`; REMOVE event → release        |
 | A13| De-duplicate a retried write                            | every write          | `IDEMP#<key>` item, `attribute_not_exists(PK)` in the same tx    |
+| A14| Release claims whose 45-min lease ran out           | TTL → Stream Lambda  | `LEASE#<claimId>` item with `ttl`; REMOVE event → release        |
+| A15| Loads on the road to a shelter (for rerouting)       | stream Lambda        | `GSI2` `GSI2PK = ENROUTE#<shelterId>`, sorted by pickup time (sparse) |
 
 ## 2. Items
 

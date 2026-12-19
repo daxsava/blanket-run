@@ -168,6 +168,14 @@ function availableOf(db: Db, itemType: ItemType, size: string): Promise<Record<s
   return items;
 }
 
+/**
+ * Drops this process's cached list for one item, so a bundle that just became available (donation, cancel, expiry)
+ * is offered at once by this instance. Other Lambda instances still see it within 300 ms.
+ */
+export function forgetAvailable(db: Db, itemType: ItemType, size: string): void {
+  availableCache.get(db)?.delete(`${itemType}#${size}`);
+}
+
 export async function findAlternatives(
   db: Db,
   args: { itemType: ItemType; size: string; near?: GeoPoint; excludeBundleId?: string; limit?: number },

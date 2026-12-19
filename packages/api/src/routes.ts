@@ -14,6 +14,8 @@ import {
   ledgerTail,
   demoToolsEnabled,
   tamperStock,
+  resetDemo,
+  pointsById,
   RACER_PREFIX,
   type ItemType,
   listVolunteerClaims,
@@ -241,6 +243,26 @@ route('POST', '/api/admin/tamper', async (e, _p, db) => {
   if (delta !== 1 && delta !== -1) throw new HttpError(400, 'DELTA_MUST_BE_PLUS_OR_MINUS_ONE');
   await tamperStock(db, { pointId: str(body, 'pointId'), itemType: str(body, 'itemType') as ItemType, size: str(body, 'size'), delta });
   return json(200, { ok: true });
+});
+
+/**
+ * Warm-up before a live race: the browser sends N of these at once and each holds its Lambda instance for
+ * ~400 ms, so API Gateway has to start N instances. Each one also opens its DynamoDB connection and loads the
+ * points cache. The race that follows then measures the claim logic, not cold starts.
+ */
+const instanceId = Math.random().toString(36).slice(2, 10);
+const instanceStarted = Date.now();
+route('POST', '/api/admin/warm', async (e, _p, db) => {
+  requireCoordinator(e);
+  await Promise.all([pointsById(db), new Promise((r) => setTimeout(r, 400))]);
+  return json(200, { instanceId, instanceAgeMs: Date.now() - instanceStarted });
+});
+
+/** Demo only (DEMO_TOOLS=true): back to the seeded data between rehearsals. Shelter magic links keep working. */
+route('POST', '/api/admin/reset', async (e, _p, db) => {
+  requireCoordinator(e);
+  if (!demoToolsEnabled()) throw new HttpError(403, 'DEMO_TOOLS_DISABLED');
+  return json(200, { ok: true, ...(await resetDemo(db)) });
 });
 
 // ---------- dispatch ----------

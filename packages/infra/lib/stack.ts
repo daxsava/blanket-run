@@ -92,7 +92,7 @@ export class BlanketRunStack extends Stack {
         runtime: Runtime.NODEJS_24_X,
         architecture: Architecture.ARM_64,
         memorySize: 1024, // more memory = more CPU = faster cold starts for the race demo
-        timeout: Duration.seconds(10),
+        timeout: Duration.seconds(25), // demo reset reseeds the table in one request
         projectRoot: root,
         depsLockFilePath: path.join(root, 'package-lock.json'),
         logGroup: new LogGroup(this, `${id}Logs`, { retention: RetentionDays.ONE_WEEK, removalPolicy: RemovalPolicy.DESTROY }),

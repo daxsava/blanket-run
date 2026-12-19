@@ -2,14 +2,11 @@ services:
   dynamodb:
     image: amazon/dynamodb-local:latest
     container_name: blanketrun-dynamodb
-    # -sharedDb: one DB file regardless of credentials/region, so CLI, scripts and tests all see the same tables.
-    command: "-jar DynamoDBLocal.jar -sharedDb -dbPath /home/dynamodblocal/data"
-    user: root
+    # -sharedDb: one database regardless of credentials/region, so CLI, scripts and tests all see the same tables.
+    # -inMemory: the on-disk (SQLite) mode serialises every request (~9 ms each), so 20 parallel race claims queue
+    # for seconds. In memory, requests are fast enough for the race demo. Data is lost when the container stops:
+    # run `npm run seed` after `npm run db:up`.
+    command: "-jar DynamoDBLocal.jar -sharedDb -inMemory"
     working_dir: /home/dynamodblocal
     ports:
       - "8000:8000"
-    volumes:
-      - dynamodb-data:/home/dynamodblocal/data
-
-volumes:
-  dynamodb-data:

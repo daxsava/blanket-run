@@ -1,7 +1,5 @@
-import { BatchWriteCommand, ScanCommand } from '@aws-sdk/lib-dynamodb';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { createDb, donate, dropTable, ensureTable, putPoint, putShelter, rotateShelterToken, runAudit, setNeed, type Db } from '@blanketrun/core';
-import { NEEDS, POINTS, SHELTERS, STOCK } from './seed-data.ts';
+import { clearTable, createDb, dropTable, ensureTable, loadDemoData, NEEDS, POINTS, rotateShelterToken, runAudit, SHELTERS, type Db } from '@blanketrun/core';
 
 /**
  * Local (default): drop and recreate the DynamoDB Local table, then seed.
@@ -32,28 +30,12 @@ if (aws) {
 
 console.log(`Resetting table ${db.table} at ${aws ? 'AWS' : process.env.DYNAMODB_ENDPOINT}…`);
 if (aws) {
-  await emptyTable(db);
+  console.log(`Emptied ${await clearTable(db)} items.`);
 } else {
   await dropTable(db);
   await ensureTable(db);
 }
-
-for (const p of POINTS) await putPoint(db, p);
-for (const s of SHELTERS) await putShelter(db, s);
-
-// Stock goes in through donate() so every unit has a DONATION_IN ledger event from day one.
-let bundles = 0;
-for (const [pointId, itemType, size, qty, count] of STOCK) {
-  for (let i = 0; i < count; i++) {
-    await donate(db, { pointId, itemType, size, qty });
-    bundles++;
-  }
-}
-
-const now = Date.now();
-for (const [shelterId, itemType, size, requested, hoursOpen] of NEEDS) {
-  await setNeed(db, { shelterId, itemType, size, requested, at: new Date(now - hoursOpen * 3600_000).toISOString() });
-}
+const { bundles } = await loadDemoData(db);
 
 const audit = await runAudit(db);
 console.log(`Seeded ${POINTS.length} points, ${SHELTERS.length} shelters, ${bundles} bundles, ${NEEDS.length} needs.`);
@@ -70,25 +52,3 @@ mkdirSync('.local', { recursive: true });
 const linksFile = aws ? '.local/shelter-links-aws.md' : '.local/shelter-links.md';
 writeFileSync(linksFile, lines.join('\n') + '\n');
 console.log(`Shelter magic links written to ${linksFile}`);
-
-async function emptyTable(target: Db) {
-  let deleted = 0;
-  let start: Record<string, unknown> | undefined;
-  do {
-    const page = await target.doc.send(
-      new ScanCommand({ TableName: target.table, ProjectionExpression: 'PK, SK', ExclusiveStartKey: start, ConsistentRead: true }),
-    );
-    const keys = (page.Items ?? []).map((i) => ({ PK: i.PK, SK: i.SK }));
-    for (let i = 0; i < keys.length; i += 25) {
-      let batch: { DeleteRequest: { Key: Record<string, unknown> } }[] = keys.slice(i, i + 25).map((Key) => ({ DeleteRequest: { Key } }));
-      while (batch.length) {
-        const res = await target.doc.send(new BatchWriteCommand({ RequestItems: { [target.table]: batch } }));
-        batch = (res.UnprocessedItems?.[target.table] ?? []) as typeof batch;
-      }
-    }
-    deleted += keys.length;
-    start = page.LastEvaluatedKey;
-  } while (start);
-  console.log(`Emptied ${deleted} items.`);
-}
-

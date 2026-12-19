@@ -13,3 +13,4 @@ export * from './weather.ts';
 export * from './priority.ts';
 export * from './demo.ts';
 export { DomainError, runTransaction, queryAll } from './tx.ts';
+export * from './demoData.ts';

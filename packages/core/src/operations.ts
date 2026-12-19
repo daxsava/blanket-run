@@ -1,6 +1,6 @@
 import { GetCommand, QueryCommand } from '@aws-sdk/lib-dynamodb';
 import { ulid } from 'ulid';
-import { findAlternatives, getBundle, pointsById } from './catalog.ts';
+import { findAlternatives, forgetAvailable, getBundle, pointsById } from './catalog.ts';
 import type { Db } from './db.ts';
 import { gsi, keys } from './keys.ts';
 import { ledgerPut } from './ledger.ts';
@@ -91,6 +91,7 @@ export async function donate(db: Db, input: DonateInput): Promise<{ bundle: Bund
       };
     },
   );
+  forgetAvailable(db, result.itemType, result.size);
   return { bundle: result, replayed };
 }
 
@@ -353,6 +354,7 @@ export async function releaseClaim(db: Db, input: ReleaseInput): Promise<Transit
       return { kind: 'write', items, result: { ok: true, claim: updated, replayed: false } };
     },
   );
+  if (result.ok) forgetAvailable(db, result.claim.itemType, result.claim.size); // the bundle is available again
   return result.ok ? { ...result, replayed } : result;
 }
 
