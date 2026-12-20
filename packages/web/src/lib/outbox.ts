@@ -12,6 +12,7 @@
 import { useSyncExternalStore } from 'react';
 import { API_BASE } from './api';
 import { authHeaders } from './session';
+import { uuid } from './uuid';
 
 export type OutboxKind = 'claim' | 'pickup' | 'deliver' | 'cancel' | 'reroute' | 'dismiss';
 export type OutboxStatus = 'pending' | 'sending' | 'confirmed' | 'failed';
@@ -64,7 +65,7 @@ function update(id: string, patch: Partial<OutboxEntry>) {
 }
 
 export function enqueue(kind: OutboxKind, label: string, path: string, body: unknown, meta?: Record<string, string>): string {
-  const id = crypto.randomUUID();
+  const id = uuid();
   const now = Date.now();
   commit([...entries, { id, kind, label, path, body, meta, status: 'pending', attempts: 0, nextAttemptAt: 0, createdAt: now, updatedAt: now }]);
   void pump();

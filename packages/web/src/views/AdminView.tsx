@@ -5,6 +5,7 @@ import { API_BASE } from '../lib/api';
 import { itemLabel, timeAgo } from '../lib/labels';
 import { authHeaders } from '../lib/session';
 import type { Bundle, ItemType, Overview } from '../lib/types';
+import { uuid } from '../lib/uuid';
 
 /**
  * Coordinator screen (judges' demo): race test, audit, ledger feed, tamper.
@@ -184,7 +185,7 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
               'POST',
               '/api/admin/race/claim',
               { runId, racer: i + 1, pointId: bundle.pointId, bundleId: bundle.bundleId, expectedVersion: bundle.version },
-              { 'idempotency-key': crypto.randomUUID() },
+              { 'idempotency-key': uuid() },
             );
             const res = { ...r.body, racer: i + 1, clientMs: Math.round(performance.now() - started) };
             setResults((prev) => [...prev, res]);
