@@ -2,7 +2,7 @@
 
 > Paste the sections below into the submission form. Fill in the two links first.
 >
-> - **Repository:** `https://github.com/<your-user>/blanket-run`
+> - **Repository:** `https://github.com/daxsava/blanket-run`
 > - **Demo video:** `https://youtu.be/<id>` (unlisted; check it opens in a signed-out browser)
 
 ---
