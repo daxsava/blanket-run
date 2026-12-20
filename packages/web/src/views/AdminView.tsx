@@ -1,6 +1,8 @@
 import { useCallback, useEffect, useState } from 'react';
+import { CrownIcon, ItemTile, Logo, ShieldIcon } from '../components/Icons';
+import { Snow } from '../components/Snow';
 import { API_BASE } from '../lib/api';
-import { itemIcon, itemLabel, timeAgo } from '../lib/labels';
+import { itemLabel, timeAgo } from '../lib/labels';
 import { authHeaders } from '../lib/session';
 import type { Bundle, ItemType, Overview } from '../lib/types';
 
@@ -89,22 +91,44 @@ export function AdminView() {
 
   return (
     <main className="app admin">
+      <Snow />
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden>
-            ▤
+          <span className="logo">
+            <Logo size={34} />
           </span>
-          <strong>Blanket Run · Coordinator</strong>
+          <span>
+            Blanket Run
+            <small>Coordinator console</small>
+          </span>
         </div>
         <a className="pill" href="/">
-          Volunteer app
+          Volunteer app →
         </a>
       </header>
-      <div className="stack admin-body">
-        <RaceTest points={overview?.points ?? []} onDone={refresh} />
-        <AuditPanel report={audit} onRun={refresh} demoTools={demoTools} />
-        <LedgerPanel events={ledger} points={overview?.points ?? []} />
-        {demoTools && <ResetPanel onDone={refresh} />}
+      <div className="admin-body">
+        <div className="admin-hero">
+          <div>
+            <p className="eyebrow">Proof, not promises</p>
+            <h1>
+              Stock that <span className="grad-text">can’t lie</span>.
+            </h1>
+            <p className="muted">Fire a real race at the database, then replay every event to prove nothing was double-counted.</p>
+          </div>
+          {audit && (
+            <span className={`pill ${audit.ok ? 'pill-frost' : 'pill-ember'}`}>
+              <ShieldIcon size={14} /> {audit.ok ? 'Ledger = stock' : 'Mismatch detected'} · {audit.totalEvents} events
+            </span>
+          )}
+        </div>
+        <div className="admin-grid">
+          <RaceTest points={overview?.points ?? []} onDone={refresh} />
+          <div className="stack">
+            <AuditPanel report={audit} onRun={refresh} demoTools={demoTools} />
+            <LedgerPanel events={ledger} points={overview?.points ?? []} />
+            {demoTools && <ResetPanel onDone={refresh} />}
+          </div>
+        </div>
       </div>
     </main>
   );
@@ -149,8 +173,11 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
       setTarget(t.body);
       const { bundle, runId } = t.body;
       // N separate HTTP requests at the same moment: in AWS each is its own Lambda invocation.
+      // Each result lands in the arena the moment its response arrives.
+      // Fire in a shuffled order so racer #1 has no head start: whoever the database lets in first wins.
+      const order = Array.from({ length: count }, (_, i) => i).sort(() => Math.random() - 0.5);
       const out = await Promise.all(
-        Array.from({ length: count }, async (_, i): Promise<RaceResult> => {
+        order.map(async (i): Promise<RaceResult> => {
           const started = performance.now();
           try {
             const r = await api<Omit<RaceResult, 'clientMs'>>(
@@ -159,13 +186,16 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
               { runId, racer: i + 1, pointId: bundle.pointId, bundleId: bundle.bundleId, expectedVersion: bundle.version },
               { 'idempotency-key': crypto.randomUUID() },
             );
-            return { ...r.body, racer: i + 1, clientMs: Math.round(performance.now() - started) };
+            const res = { ...r.body, racer: i + 1, clientMs: Math.round(performance.now() - started) };
+            setResults((prev) => [...prev, res]);
+            return res;
           } catch (err) {
-            return { racer: i + 1, ok: false, serverMs: 0, clientMs: Math.round(performance.now() - started), error: String(err) };
+            const res = { racer: i + 1, ok: false, serverMs: 0, clientMs: Math.round(performance.now() - started), error: String(err) };
+            setResults((prev) => [...prev, res]);
+            return res;
           }
         }),
       );
-      setResults(out);
       // Put the bundle back so the demo can be run again (the release is in the ledger too).
       const winner = out.find((r) => r.ok && r.claim);
       if (winner?.claim) setReleased((await api<{ ok: boolean }>('POST', '/api/admin/race/release', { claimId: winner.claim.claimId })).body.ok);
@@ -184,13 +214,16 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
   const slowest = losers.reduce((m, r) => Math.max(m, r.clientMs), 0);
   const slowestServer = losers.reduce((m, r) => Math.max(m, r.serverMs ?? 0), 0);
 
+  const byRacer = new Map(results.map((r) => [r.racer, r]));
+  const done = results.length === count && !running;
+
   return (
     <section className="card">
-      <p className="eyebrow">Race test</p>
-      <h2>{count} volunteers claim the same bundle at the same moment</h2>
+      <p className="eyebrow">Race test · live</p>
+      <h2>{count} volunteers grab the same bundle at the same instant</h2>
       <p className="muted small">
-        Each claim is a separate HTTP request fired at once, going through the normal claim transaction with optimistic locking
-        and its own idempotency key.
+        {count} separate HTTP requests fired at once, each through the real claim transaction: a conditional write with optimistic
+        locking and its own idempotency key. Exactly one may win.
       </p>
       <div className="race-controls">
         <select value={pointId} onChange={(e) => setPointId(e.target.value)} disabled={running} aria-label="Collection point">
@@ -210,53 +243,96 @@ function RaceTest({ points, onDone }: { points: Overview['points']; onDone: () =
         </select>
       </div>
       <div className="actions">
-        <button className="btn btn-primary" onClick={run} disabled={running}>
-          {phase === 'warming' ? 'Warming up servers…' : running ? 'Racing…' : `Fire ${count} claims at once`}
+        <button className="btn btn-primary btn-xl" onClick={run} disabled={running}>
+          {phase === 'warming' ? 'Warming up servers…' : running ? 'Racing…' : `⚡ Fire ${count} claims at once`}
         </button>
       </div>
-      {warm && (
-        <p className="muted small">
-          Warm-up: {warm.instances} server instance{warm.instances === 1 ? '' : 's'} ready
-          {warm.instances === 1 ? ' (local server; in AWS each racer gets its own Lambda)' : ''}.
-        </p>
-      )}
       {error && <p className="banner banner-fail small">{error}</p>}
 
-      {results.length > 0 && target && (
-        <>
-          <div className={`race-summary ${winners.length === 1 && offered === losers.length ? 'race-ok' : 'race-bad'}`}>
-            <strong>
-              {winners.length} winner · {losers.length} rejected
-            </strong>
-            <span>
-              {offered}/{losers.length} offered an alternative · slowest rejection {slowest} ms
-            </span>
-            <span className="small muted" title="One browser plays every volunteer and opens at most 6 connections at a time on HTTP/1.1, so later racers queue in the browser. Real phones each have their own connection.">
-              Server time per rejection: at most {slowestServer} ms
-            </span>
-            <span className="small">
-              {itemIcon(target.bundle.itemType)} {target.bundle.qty} × {itemLabel(target.bundle.itemType, target.bundle.size)} at {target.pointName}
-              {released !== undefined && (released ? ' · bundle put back (released) for the next run' : ' · release failed')}
-            </span>
-          </div>
-          <ol className="racers">
-            {results.map((r) => (
+      <div className="scoreboard">
+        <div className="score score-win">
+          <b className="num">{winners.length}</b>
+          <span>winner</span>
+        </div>
+        <div className="score score-lose">
+          <b className="num">{losers.length}</b>
+          <span>rejected</span>
+        </div>
+        <div className="score score-alt">
+          <b className="num">
+            {offered}
+            <small className="muted">/{losers.length}</small>
+          </b>
+          <span>got an alternative</span>
+        </div>
+        <div className="score score-ms">
+          <b className="num">{slowestServer || '—'}</b>
+          <span>ms max server time</span>
+        </div>
+      </div>
+
+      <div className="arena" role="list" aria-label="Racers">
+        {Array.from({ length: count }, (_, i) => {
+          const r = byRacer.get(i + 1);
+          const cls = !r ? (running && phase === 'racing' ? 'slot slot-waiting' : 'slot') : r.ok ? 'slot slot-won' : 'slot slot-lost';
+          return (
+            <div key={i} className={cls} role="listitem" title={r ? (r.ok ? 'Won the claim' : `Rejected · ${r.clientMs} ms`) : 'Waiting'}>
+              {r?.ok && <CrownIcon size={18} />}
+              {i + 1}
+            </div>
+          );
+        })}
+      </div>
+      <div className="legend">
+        <span>
+          <i style={{ background: 'linear-gradient(135deg,#ffc15e,#ff5e3a)' }} />
+          won the bundle
+        </span>
+        <span>
+          <i style={{ background: 'rgba(255,93,115,.5)' }} />
+          rejected, offered the nearest other bundle
+        </span>
+        {warm && (
+          <span>
+            warm-up: {warm.instances} server instance{warm.instances === 1 ? '' : 's'}
+            {warm.instances === 1 ? ' (local; in AWS each racer gets its own Lambda)' : ''}
+          </span>
+        )}
+      </div>
+
+      {done && target && (
+        <div className={`race-summary ${winners.length === 1 && offered === losers.length ? 'race-ok' : 'race-bad'}`}>
+          <strong>
+            {winners.length === 1 ? '✓ Exactly one winner. No double-claim.' : `✗ ${winners.length} winners`}
+          </strong>
+          <span className="small">
+            {target.bundle.qty} × {itemLabel(target.bundle.itemType, target.bundle.size)} at {target.pointName} · slowest rejection seen by the
+            browser {slowest} ms
+            {released !== undefined && (released ? ' · bundle put back for the next run' : ' · release failed')}
+          </span>
+        </div>
+      )}
+
+      {results.length > 0 && (
+        <ol className="racers">
+          {[...results]
+            .sort((a, b) => Number(b.ok) - Number(a.ok) || a.racer - b.racer)
+            .map((r) => (
               <li key={r.racer} className={r.ok ? 'racer racer-won' : 'racer'}>
                 <span className="racer-n">#{r.racer}</span>
                 <span className="racer-what">
-                  {r.ok ? 'Won the claim' : r.error ? 'Network error' : r.reason === 'STALE_VERSION' ? 'Rejected (stale version)' : 'Rejected (already claimed)'}
+                  {r.ok ? '👑 Won the claim' : r.error ? 'Network error' : r.reason === 'STALE_VERSION' ? 'Rejected (stale version)' : 'Rejected (already claimed)'}
                   {!r.ok && r.alternatives?.[0] && (
                     <span className="muted small">
                       {' '}
-                      → try {r.alternatives[0].pointName} · {r.alternatives[0].distanceKm} km
+                      → try {r.alternatives[0].pointName.replace(/ Collection Point$/, '')} · {r.alternatives[0].distanceKm} km
                     </span>
                   )}
                 </span>
                 <span className="racer-ms">{r.clientMs} ms</span>
               </li>
             ))}
-          </ol>
-        </>
+        </ol>
       )}
     </section>
   );
@@ -310,7 +386,7 @@ function ResetPanel({ onDone }: { onDone: () => Promise<void> }) {
 
 // ---------- audit ----------
 
-const fmt = (b: Buckets) => `${b.onHand} · ${b.claimed} · ${b.inTransit} · ${b.delivered}`;
+const fmt = (b: Buckets) => `${b.onHand}·${b.claimed}·${b.inTransit}·${b.delivered}`;
 const same = (a: Buckets, b: Buckets) => a.onHand === b.onHand && a.claimed === b.claimed && a.inTransit === b.inTransit && a.delivered === b.delivered;
 
 function AuditPanel({ report, onRun, demoTools }: { report?: AuditReport; onRun: () => Promise<void>; demoTools: boolean }) {
@@ -335,19 +411,27 @@ function AuditPanel({ report, onRun, demoTools }: { report?: AuditReport; onRun:
   return (
     <section className="card">
       <p className="eyebrow">Audit</p>
-      <h2>Replay every ledger event and compare with live stock</h2>
+      <h2>Replay every event from zero</h2>
       <p className="muted small">
         For each point and item: the live counter, the ledger replayed from zero, and the bundles counted by status must all agree,
         and nothing may be negative. Columns are on hand · claimed · in transit · delivered.
       </p>
       {report && (
-        <div className={`audit-summary ${report.ok ? 'race-ok' : 'race-bad'}`}>
-          <strong>{report.ok ? '✓ Stock matches the ledger' : `✗ ${bad.length} mismatch${bad.length === 1 ? '' : 'es'} found`}</strong>
-          <span>
-            {report.totalEvents} events replayed · {report.rows.length} stock lines · checked {new Date(report.checkedAt).toLocaleTimeString()}
+        <div key={`${report.ok}-${report.checkedAt}`} className={`seal ${report.ok ? 'seal-ok' : 'seal-bad'}`}>
+          <span className="seal-icon">
+            <ShieldIcon size={30} />
           </span>
+          <div>
+            <strong>{report.ok ? 'Stock matches the ledger' : `${bad.length} mismatch${bad.length === 1 ? '' : 'es'} caught`}</strong>
+            <span>
+              {report.totalEvents} events replayed · {report.rows.length} stock lines · {new Date(report.checkedAt).toLocaleTimeString()}
+            </span>
+          </div>
         </div>
       )}
+      <div className="equation">
+        <span className="pill">live counter</span>=<span className="pill">ledger replayed</span>=<span className="pill">bundles counted</span>
+      </div>
       <div className="actions">
         <button className="btn btn-primary" onClick={run} disabled={busy}>
           {busy ? 'Checking…' : 'Run audit again'}
@@ -374,7 +458,7 @@ function AuditPanel({ report, onRun, demoTools }: { report?: AuditReport; onRun:
           {[...bad, ...report.rows.filter((r) => r.ok)].map((r) => (
             <div key={`${r.pointId}-${r.itemType}-${r.size}`} className={`audit-row ${r.ok ? '' : 'audit-bad'}`} role="row">
               <span role="cell">
-                {r.ok ? '✓' : '✗'} {r.pointName.replace(/ Collection Point$/, '')} · {itemLabel(r.itemType, r.size)}
+                <span className={r.ok ? 'ok-mark' : 'bad-mark'}>{r.ok ? '✓' : '✗'}</span> {r.pointName.replace(/ Collection Point$/, '')} · {itemLabel(r.itemType, r.size)}
                 <span className="muted small"> · {r.events} ev</span>
               </span>
               <span role="cell" className={same(r.counter, r.replayed) ? '' : 'diff'}>
@@ -408,14 +492,18 @@ function LedgerPanel({ events, points }: { events: LedgerEvent[]; points: Overvi
   return (
     <section className="card">
       <p className="eyebrow">Ledger · latest {events.length}</p>
-      <h2>Every stock change is an event, written in the same transaction</h2>
-      <ul className="rows">
+      <h2>Every stock change is an event</h2>
+      <p className="muted small">Written in the same DynamoDB transaction as the stock update, so the two can never disagree.</p>
+      <ul className="timeline">
         {events.map((e) => (
-          <li key={e.eventId} className="row">
+          <li key={e.eventId} className="tl">
             <span className={`ev ev-${e.type.toLowerCase()}`}>{EVENT_LABEL[e.type] ?? e.type}</span>
-            <span className="row-main small">
-              {e.qty} × {itemLabel(e.itemType, e.size)} · {name(e.pointId)}
-              {e.volunteerId && <span className="muted"> · {e.volunteerId}</span>}
+            <span className="small" style={{ display: 'flex', alignItems: 'center', gap: '0.5rem', minWidth: 0 }}>
+              <ItemTile type={e.itemType} size={16} />
+              <span>
+                {e.qty} × {itemLabel(e.itemType, e.size)} · {name(e.pointId)}
+                {e.volunteerId && <span className="muted"> · {e.volunteerId}</span>}
+              </span>
             </span>
             <span className="muted small">{timeAgo(e.at)}</span>
           </li>

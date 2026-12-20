@@ -1,5 +1,8 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import { ClaimFailures } from './components/ClaimFailures';
+import { Hero } from './components/Hero';
+import { BoxIcon, HomeIcon, Logo, RouteIcon } from './components/Icons';
+import { Snow } from './components/Snow';
 import { usePoll } from './lib/api';
 import { setLang, t, useLang } from './lib/i18n';
 import { setFlaky, useFlaky, useOutbox } from './lib/outbox';
@@ -91,10 +94,16 @@ function Home({ session, onSignOut }: { session: Session; onSignOut: () => void 
 
   return (
     <div className="app">
+      <Snow />
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden>▤</span>
-          <span>Blanket Run</span>
+          <span className="logo">
+            <Logo size={34} />
+          </span>
+          <span>
+            Blanket Run
+            <small>{t('Lucknow volunteers')}</small>
+          </span>
         </div>
         <div className="topbar-actions">
           <span className={`net ${online ? (flaky ? 'net-flaky' : 'net-ok') : 'net-off'}`} title={t('Connection')}>
@@ -113,7 +122,10 @@ function Home({ session, onSignOut }: { session: Session; onSignOut: () => void 
         {!overview.data ? (
           <div className="loading">{t('Loading…')}</div>
         ) : tab === 'pickup' ? (
-          <PickupView data={overview.data} />
+          <div className="stack">
+            <Hero data={overview.data} activeRuns={activeCount} />
+            <PickupView data={overview.data} />
+          </div>
         ) : tab === 'shelters' ? (
           <SheltersView data={overview.data} />
         ) : (
@@ -137,13 +149,13 @@ function Home({ session, onSignOut }: { session: Session; onSignOut: () => void 
       <nav className="tabbar">
         {(
           [
-            ['pickup', '📦', t('Pick up')],
-            ['shelters', '🏠', t('Shelters')],
-            ['runs', '🛵', t('My runs')],
+            ['pickup', BoxIcon, t('Pick up')],
+            ['shelters', HomeIcon, t('Shelters')],
+            ['runs', RouteIcon, t('My runs')],
           ] as const
-        ).map(([id, icon, label]) => (
-          <button key={id} className={`tab ${tab === id ? 'tab-active' : ''}`} onClick={() => setTab(id)}>
-            <span aria-hidden>{icon}</span>
+        ).map(([id, Icon, label]) => (
+          <button key={id} className={`tab ${tab === id ? 'tab-active' : ''}`} onClick={() => setTab(id)} aria-current={tab === id ? 'page' : undefined}>
+            <Icon size={22} />
             <span>{label}</span>
             {id === 'runs' && activeCount > 0 && <span className="badge">{activeCount}</span>}
           </button>

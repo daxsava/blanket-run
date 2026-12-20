@@ -6,7 +6,9 @@
 import { useCallback, useEffect, useState } from 'react';
 import { API_BASE } from '../lib/api';
 import { setLang, t, useLang } from '../lib/i18n';
-import { itemIcon, itemLabel } from '../lib/labels';
+import { itemLabel } from '../lib/labels';
+import { HomeIcon, ItemTile, Logo, PeopleIcon, PinIcon } from '../components/Icons';
+import { Snow } from '../components/Snow';
 import type { ItemType } from '../lib/types';
 
 interface PortalNeed {
@@ -105,10 +107,16 @@ export function ShelterPortal() {
 
   return (
     <div className="app">
+      <Snow />
       <header className="topbar">
         <div className="brand">
-          <span className="logo" aria-hidden>▤</span>
-          <span>{t('Shelter needs')}</span>
+          <span className="logo">
+            <Logo size={34} />
+          </span>
+          <span>
+            {t('Shelter needs')}
+            <small>Blanket Run</small>
+          </span>
         </div>
         <button className="btn btn-small btn-ghost" onClick={() => setLang(lang === 'en' ? 'hi' : 'en')} aria-label="Language">
           {lang === 'en' ? 'हिंदी' : 'English'}
@@ -116,11 +124,21 @@ export function ShelterPortal() {
       </header>
 
       <main className="content portal">
-        <section className="card">
-          <h2>{view.shelter.name}</h2>
-          <p className="muted small">{view.shelter.address}</p>
+        <section className="hero">
+          <div className="portal-hero">
+            <span className="empty-icon" style={{ marginBottom: 0 }}>
+              <HomeIcon size={28} />
+            </span>
+            <div>
+              <p className="eyebrow">{t('Your shelter')}</p>
+              <h2>{view.shelter.name}</h2>
+              <p className="addr muted small">
+                <PinIcon size={14} /> {view.shelter.address}
+              </p>
+            </div>
+          </div>
           <label htmlFor="people" className="portal-label">
-            {t('People staying tonight')}
+            <PeopleIcon size={16} /> {t('People staying tonight')}
           </label>
           <Stepper id="people" value={people ?? view.shelter.people} onChange={(v) => { setPeople(Math.max(0, v)); setSave('idle'); }} />
         </section>
@@ -130,12 +148,10 @@ export function ShelterPortal() {
           <ul className="rows">
             {view.needs.map((n) => (
               <li key={key(n)} className={`row row-need ${draft[key(n)] !== undefined && draft[key(n)] !== n.outstanding ? 'row-dirty' : ''}`}>
-                <span className="row-icon" aria-hidden>
-                  {itemIcon(n.itemType)}
-                </span>
+                <ItemTile type={n.itemType} />
                 <span className="row-main">
                   {itemLabel(n.itemType, n.size)}
-                  {n.delivered > 0 && <span className="muted small"> · {t('{n} delivered tonight', { n: n.delivered })}</span>}
+                  {n.delivered > 0 && <span className="sub">{t('{n} delivered tonight', { n: n.delivered })}</span>}
                 </span>
                 <Stepper value={value(n)} onChange={(v) => setValue(n, v)} label={itemLabel(n.itemType, n.size)} />
               </li>
@@ -155,7 +171,7 @@ export function ShelterPortal() {
         )}
 
         <div className="portal-save">
-          <button className="btn btn-primary btn-block" disabled={!dirty || save === 'saving'} onClick={onSave}>
+          <button className="btn btn-primary btn-block btn-xl" disabled={!dirty || save === 'saving'} onClick={onSave}>
             {save === 'saving' ? t('Saving…') : save === 'saved' && !dirty ? t('Saved ✓') : t('Save changes')}
           </button>
           {dirty && <p className="small muted center">{t('Unsaved changes')}</p>}

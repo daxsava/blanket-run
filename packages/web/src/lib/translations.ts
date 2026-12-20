@@ -132,4 +132,26 @@ registerTranslations('hi', {
     'यह लिंक मान्य नहीं है। कृपया स्वयंसेवक समन्वयक से नया लिंक माँगें।',
   'No account needed. Keep this link private — anyone with it can update your needs.':
     'किसी अकाउंट की ज़रूरत नहीं। यह लिंक किसी को न दें — जिसके पास यह लिंक है, वह आपकी ज़रूरतें बदल सकता है।',
+
+  // redesign
+  'Lucknow volunteers': 'लखनऊ स्वयंसेवक',
+  'Tonight in Lucknow': 'आज रात लखनऊ में',
+  '{n} shelters waiting': '{n} रैन बसेरे इंतज़ार में',
+  '{n} items still needed': '{n} चीज़ें अभी चाहिए',
+  'Claim a bundle, carry it over, warm someone up.': 'बंडल बुक करें, पहुँचाएँ, किसी को गर्माहट दें।',
+  'Coldest forecast tonight': 'आज रात का सबसे कम तापमान',
+  'items ready': 'चीज़ें तैयार',
+  'active runs': 'चालू डिलीवरी',
+  'delivered tonight': 'आज रात पहुँचाई गईं',
+  'Who needs it most': 'सबसे ज़्यादा ज़रूरत किसे है',
+  'Ranked by tonight’s cold, people and waiting time': 'आज रात की ठंड, लोगों और इंतज़ार के हिसाब से क्रम',
+  'to pick up': 'पिकअप तक',
+  Claimed: 'बुक किया',
+  'needs {n} fewer': '{n} कम चाहिए',
+  '{km} km': '{km} कि.मी.',
+  'still needs {need}': 'अभी {need} चाहिए',
+  'Coldest shelters first': 'सबसे ठंडे बसेरे पहले',
+  'One tap to claim': 'एक टैप में बुक',
+  'Never double-booked': 'कभी डबल बुकिंग नहीं',
+  'Your shelter': 'आपका रैन बसेरा',
 });

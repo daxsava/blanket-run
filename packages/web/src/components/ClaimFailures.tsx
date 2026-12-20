@@ -1,3 +1,4 @@
+import { ItemTile } from './Icons';
 import { t } from '../lib/i18n';
 import { itemLabel } from '../lib/labels';
 import { dismiss, useOutbox } from '../lib/outbox';
@@ -32,9 +33,13 @@ export function ClaimFailures() {
           <ul className="rows">
             {alternatives.map((a) => (
               <li key={a.bundleId} className="row">
+                <ItemTile type={a.itemType} size={18} />
                 <span className="row-main small">
-                  <strong>{a.qty} ×</strong> {itemLabel(a.itemType, a.size)} · {a.pointName}
-                  <span className="muted"> · {a.distanceKm} km</span>
+                  <span className="qty">{a.qty}</span>
+                  {itemLabel(a.itemType, a.size)}
+                  <span className="sub">
+                    {a.pointName.replace(/ Collection Point$/, '')} · {a.distanceKm} km
+                  </span>
                 </span>
                 <button
                   className="btn btn-primary btn-small"

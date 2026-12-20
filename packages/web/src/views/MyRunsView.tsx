@@ -1,8 +1,10 @@
 import { useEffect, useState } from 'react';
+import { ArrowIcon, ItemTile, RouteIcon } from '../components/Icons';
+import { Ring } from '../components/Ring';
 import { StatusChip } from '../components/StatusChip';
 import { useNow } from '../lib/api';
 import { t } from '../lib/i18n';
-import { countdown, itemIcon, itemLabel, priorityReason } from '../lib/labels';
+import { countdown, itemLabel, priorityReason } from '../lib/labels';
 import { clearHistory, enqueue, retryNow, useOutbox, type OutboxEntry } from '../lib/outbox';
 import type { Claim, Overview } from '../lib/types';
 
@@ -23,6 +25,9 @@ export function MyRunsView({ data, claims }: { data: Overview; claims: Claim[] }
 
       {active.length === 0 && (
         <section className="card empty">
+          <span className="empty-icon">
+            <RouteIcon size={28} />
+          </span>
           <p>{t('No active runs. Claim a bundle from the Pick up tab.')}</p>
         </section>
       )}
@@ -39,9 +44,7 @@ export function MyRunsView({ data, claims }: { data: Overview; claims: Claim[] }
           <ul className="rows">
             {history.map((c) => (
               <li key={c.claimId} className="row">
-                <span className="row-icon" aria-hidden>
-                  {itemIcon(c.itemType)}
-                </span>
+                <ItemTile type={c.itemType} size={18} />
                 <span className="row-main small">
                   {c.qty} × {itemLabel(c.itemType, c.size)} · {pointName(c.pointId)}
                 </span>
@@ -67,24 +70,34 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
   }, [c.shelterId]);
   const label = `${c.qty} × ${itemLabel(c.itemType, c.size)}`;
   const expired = c.status === 'CLAIMED' && Date.parse(c.expiresAt) <= now;
-  const low = c.status === 'CLAIMED' && !expired && Date.parse(c.expiresAt) - now < 5 * 60_000;
+  const left = Math.max(0, Date.parse(c.expiresAt) - now);
+  const total = Math.max(1, Date.parse(c.expiresAt) - Date.parse(c.createdAt));
+  const low = c.status === 'CLAIMED' && !expired && left < Math.min(5 * 60_000, total / 4);
 
   return (
     <section className="card card-active">
-      <header className="card-head">
-        <div>
+      <div className="run-head">
+        {c.status === 'CLAIMED' ? (
+          <Ring value={expired ? 0 : left / total} size={92} stroke={7} tone={expired || low ? 'danger' : 'ember'}>
+            <b className={`num ${low ? 'timer-low' : ''}`}>{expired ? '0:00' : countdown(c.expiresAt, now)}</b>
+            <span>{expired ? t('Expired') : t('to pick up')}</span>
+          </Ring>
+        ) : (
+          <Ring value={1} size={92} stroke={7} tone="frost">
+            <RouteIcon size={30} />
+          </Ring>
+        )}
+        <div className="grow">
           <p className="eyebrow">{c.status === 'CLAIMED' ? t('Claimed — go pick it up') : t('On the road')}</p>
-          <h2>
-            {itemIcon(c.itemType)} {label}
-          </h2>
+          <h2>{label}</h2>
           <p className="muted small">{t('from {place}', { place: pointName })}</p>
         </div>
-        {c.status === 'CLAIMED' && (
-          <div className={`timer ${expired ? 'timer-expired' : low ? 'timer-low' : ''}`} title={t('Claim expires')}>
-            {expired ? t('Expired') : countdown(c.expiresAt, now)}
-          </div>
-        )}
-      </header>
+      </div>
+      <div className="track" aria-hidden>
+        <div className="done">{t('Claimed')}</div>
+        <div className={c.status === 'PICKED_UP' ? 'done' : 'now'}>{t('Picked up')}</div>
+        <div className={c.status === 'PICKED_UP' ? 'now' : ''}>{t('Delivered')}</div>
+      </div>
 
       <label className="small muted" htmlFor={`dest-${c.claimId}`}>
         {t('Deliver to')}
@@ -119,7 +132,7 @@ function ActiveRun({ claim: c, data, now, pointName, pending }: { claim: Claim; 
         {c.reroute && <RerouteCard claim={c} label={label} data={data} />}
         <div className="actions">
           <button
-            className="btn btn-primary btn-block"
+            className="btn btn-primary btn-block btn-xl"
             onClick={() => enqueue('deliver', `${t('Delivered')} ${label}`, `/api/claims/${c.claimId}/deliver`, { shelterId }, { claimId: c.claimId })}
           >
             {t('Delivered')} ✓
@@ -232,11 +245,21 @@ function RerouteCard({ claim: c, label, data }: { claim: Claim; label: string; d
   return (
     <div className="reroute" role="alert">
       <p className="eyebrow">{t('Reroute suggested')}</p>
-      <p>
-        {t('{from} now needs {n} fewer.', { from: r.fromShelterName, n: r.surplus })}{' '}
-        <strong>{t('{to} still needs {need}', { to: r.toShelterName ?? '', need: r.toNeed ?? 0 })}</strong>
-        <span className="muted"> · {t('{km} km away', { km: r.distanceKm ?? 0 })}</span>
-      </p>
+      <p className="small">{t('{from} now needs {n} fewer.', { from: r.fromShelterName, n: r.surplus })}</p>
+      <div className="route">
+        <div className="route-end route-from">
+          <b>{r.fromShelterName.replace(/^(Rain Basera|Night Shelter),?\s*/i, '')}</b>
+          {t('needs {n} fewer', { n: r.surplus })}
+        </div>
+        <div className="route-mid">
+          <ArrowIcon size={22} />
+          {t('{km} km', { km: r.distanceKm ?? 0 })}
+        </div>
+        <div className="route-end route-to">
+          <b>{(r.toShelterName ?? '').replace(/^(Rain Basera|Night Shelter),?\s*/i, '')}</b>
+          {t('still needs {need}', { need: r.toNeed ?? 0 })}
+        </div>
+      </div>
       {dest && <p className="small muted">{priorityReason(dest.priority)}</p>}
       <div className="actions">
         <button
